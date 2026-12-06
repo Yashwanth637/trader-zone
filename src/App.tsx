@@ -96,6 +96,7 @@ const AppLayout: React.FC = () => {
         onToggleCollapse={() => setCollapsed(!collapsed)}
         mobileOpen={mobileOpen}
         onMobileClose={() => setMobileOpen(false)}
+        onOpenAddTrade={() => setAddTradeOpen(true)}
       />
 
       {/* Top Header */}
@@ -112,7 +113,7 @@ const AppLayout: React.FC = () => {
           isTerminal
             ? 'p-0 h-[calc(100vh-4rem)] overflow-hidden flex flex-col'
             : 'p-4 md:p-6'
-        } ${collapsed ? 'md:ml-16' : 'md:ml-[268px]'}`}
+        } ${collapsed ? 'md:ml-16' : 'md:ml-[252px]'}`}
       >
         <ErrorBoundary fallbackTitle="View Loading Error">
           <Routes>

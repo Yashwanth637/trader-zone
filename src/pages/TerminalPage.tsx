@@ -4,10 +4,17 @@ import '@simahfud/klinecharts-pro/dist/klinecharts-pro.css';
 import { binanceDatafeed } from '../lib/binanceDatafeed';
 import { useTheme } from '../context/ThemeContext';
 import {
+  ensureTerminalPositionOverlaysRegistered,
+  registerActiveChartWidget,
+  unregisterActiveChartWidget
+} from '../lib/terminalOverlays';
+import { DrawingHistoryController } from '../lib/terminalUndoRedo';
+import { attachDrawingBarFavorites } from '../lib/favoriteDrawings';
+import { FavoriteDrawingsBar } from '../components/terminal/FavoriteDrawingsBar';
+import {
   LayoutGrid,
   X,
   Check,
-  Settings,
   Palette,
   Sun,
   Moon,
@@ -17,6 +24,9 @@ import {
   TrendingUp,
   Eye
 } from 'lucide-react';
+
+// Ensure Long/Short Position overlays override built-in ones with click-to-show values
+ensureTerminalPositionOverlaysRegistered();
 
 const STORAGE_KEY = 'traderzone_terminal_saved_state';
 const CANDLE_STYLES_KEY = 'traderzone_chart_candle_styles';
@@ -282,9 +292,10 @@ interface SingleChartProps {
   candleStyles: ChartCandleStyles;
   onLayoutClick: () => void;
   onOpenSettings: () => void;
-  onDrawingsUpdate?: (drawings: any[]) => void;
   onSaveState?: (symbol: SymbolInfo, period: Period) => void;
   chartRefCallback?: (chart: KLineChartPro | null) => void;
+  onRegisterHistory?: (paneId: string, controller: DrawingHistoryController | null) => void;
+  onFocusPane?: (paneId: string) => void;
 }
 
 const SingleChartPane: React.FC<SingleChartProps> = ({
@@ -295,20 +306,26 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
   candleStyles,
   onLayoutClick,
   onOpenSettings,
-  onDrawingsUpdate,
   onSaveState,
-  chartRefCallback
+  chartRefCallback,
+  onRegisterHistory,
+  onFocusPane
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartInstanceRef = useRef<KLineChartPro | null>(null);
+  const historyControllerRef = useRef<DrawingHistoryController | null>(null);
 
   useEffect(() => {
     if (!containerRef.current) return;
 
     let resizeObserver: ResizeObserver | null = null;
+    let detachBarFavorites: (() => void) | null = null;
+    let mountedWidget: any = null;
     let chart: KLineChartPro | null = null;
 
     try {
+      ensureTerminalPositionOverlaysRegistered();
+
       chart = new KLineChartPro({
         container: containerRef.current,
         theme: theme,
@@ -332,11 +349,6 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
         onSettingClick: () => {
           onOpenSettings();
         },
-        onDrawingsChange: (_ticker, drawings) => {
-          if (onDrawingsUpdate) {
-            onDrawingsUpdate(drawings);
-          }
-        },
         onSettingsChange: () => {
           if (chart && onSaveState) {
             onSaveState(chart.getSymbol(), chart.getPeriod());
@@ -351,6 +363,16 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
 
       // Apply initial custom candle styles
       applyCandleStylesToChart(chart, candleStyles, theme === 'dark');
+
+      mountedWidget = chart.getWidget?.();
+      if (mountedWidget) {
+        registerActiveChartWidget(mountedWidget);
+        const controller = new DrawingHistoryController(chart, mountedWidget);
+        historyControllerRef.current = controller;
+        onRegisterHistory?.(paneId, controller);
+      }
+
+      detachBarFavorites = attachDrawingBarFavorites(containerRef.current);
 
       const triggerResize = () => {
         try {
@@ -372,6 +394,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
       if (chart.ready) {
         chart.ready().then(() => {
           if (chart) applyCandleStylesToChart(chart, candleStyles, theme === 'dark');
+          historyControllerRef.current?.syncBaselineForCurrentSymbol();
           setTimeout(triggerResize, 100);
           setTimeout(triggerResize, 350);
         });
@@ -461,8 +484,14 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
     let mousePos: { x: number; y: number } | null = null;
     let lastCrosshair: any = null;
 
-    const handleMouseEnter = () => { isHovered = true; };
+    const handleMouseEnter = () => {
+      isHovered = true;
+      onFocusPane?.(paneId);
+    };
     const handleMouseLeave = () => { isHovered = false; };
+    const handleMouseDown = () => {
+      onFocusPane?.(paneId);
+    };
     const handleMouseMove = (e: MouseEvent) => {
       const rect = containerEl.getBoundingClientRect();
       mousePos = {
@@ -473,6 +502,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
 
     containerEl.addEventListener('mouseenter', handleMouseEnter);
     containerEl.addEventListener('mouseleave', handleMouseLeave);
+    containerEl.addEventListener('mousedown', handleMouseDown);
     containerEl.addEventListener('mousemove', handleMouseMove);
 
     try {
@@ -485,25 +515,16 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
     } catch (_) {}
 
     const syncDrawings = () => {
+      historyControllerRef.current?.commitSnapshot();
       try {
-        const widget = chartInstanceRef.current?.getWidget?.();
-        const overlayStore = widget?._chartStore?.getOverlayStore?.();
-        if (overlayStore) {
-          const instances = overlayStore.getInstances?.() || [];
-          const serialized = instances.map((inst: any) => ({
-            name: inst.name,
-            id: inst.id,
-            groupId: inst.groupId,
-            lock: inst.lock,
-            visible: inst.visible !== false,
-            points: inst.points,
-            styles: inst.styles,
-            extendData: inst.extendData
-          }));
-          if (onDrawingsUpdate) onDrawingsUpdate(serialized);
-        }
+        chartInstanceRef.current?.syncDrawings?.();
       } catch (_) {}
     };
+
+    const getDrawingDefaults = () => ({
+      groupId: 'drawing_tools',
+      ...(historyControllerRef.current?.getDefaultCallbacks() ?? {})
+    });
 
     const handleChartShortcuts = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -544,6 +565,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
           }
           if (price != null) {
             widget.createOverlay({
+              ...getDrawingDefaults(),
               name: 'horizontalStraightLine',
               points: [{ value: price }]
             });
@@ -579,6 +601,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
           }
           if (timestamp != null) {
             widget.createOverlay({
+              ...getDrawingDefaults(),
               name: 'verticalStraightLine',
               points: [{ timestamp }]
             });
@@ -591,7 +614,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
         if (e.code === 'KeyT') {
           e.preventDefault();
           e.stopPropagation();
-          widget.createOverlay('segment');
+          widget.createOverlay({ ...getDrawingDefaults(), name: 'segment' });
           return;
         }
 
@@ -599,7 +622,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
         if (e.code === 'KeyF') {
           e.preventDefault();
           e.stopPropagation();
-          widget.createOverlay('fibonacciLine');
+          widget.createOverlay({ ...getDrawingDefaults(), name: 'fibonacciLine' });
           return;
         }
 
@@ -607,7 +630,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
         if (e.code === 'KeyP') {
           e.preventDefault();
           e.stopPropagation();
-          widget.createOverlay('parallelStraightLine');
+          widget.createOverlay({ ...getDrawingDefaults(), name: 'parallelStraightLine' });
           return;
         }
 
@@ -630,10 +653,10 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
             } catch (_) {}
           }
           if (price != null) {
-            widget.createOverlay({ name: 'horizontalStraightLine', points: [{ value: price }] });
+            widget.createOverlay({ ...getDrawingDefaults(), name: 'horizontalStraightLine', points: [{ value: price }] });
           }
           if (timestamp != null) {
-            widget.createOverlay({ name: 'verticalStraightLine', points: [{ timestamp }] });
+            widget.createOverlay({ ...getDrawingDefaults(), name: 'verticalStraightLine', points: [{ timestamp }] });
           }
           syncDrawings();
           return;
@@ -697,6 +720,7 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
     return () => {
       clearInterval(stateInterval);
       if (resizeObserver) resizeObserver.disconnect();
+      detachBarFavorites?.();
       window.removeEventListener('keydown', handleChartShortcuts, true);
       if (containerEl) {
         containerEl.removeEventListener('wheel', handleWheel);
@@ -704,7 +728,16 @@ const SingleChartPane: React.FC<SingleChartProps> = ({
         containerEl.removeEventListener('click', handleCaptureClick, true);
         containerEl.removeEventListener('mouseenter', handleMouseEnter);
         containerEl.removeEventListener('mouseleave', handleMouseLeave);
+        containerEl.removeEventListener('mousedown', handleMouseDown);
         containerEl.removeEventListener('mousemove', handleMouseMove);
+      }
+      if (historyControllerRef.current) {
+        historyControllerRef.current.destroy();
+        historyControllerRef.current = null;
+      }
+      onRegisterHistory?.(paneId, null);
+      if (mountedWidget) {
+        unregisterActiveChartWidget(mountedWidget);
       }
       if (chartInstanceRef.current) {
         try {
@@ -777,15 +810,19 @@ export const TerminalPage: React.FC = () => {
   const primarySymbol: SymbolInfo = savedState?.symbol || PRESET_SYMBOLS.BTCUSDT;
   const primaryPeriod: Period = savedState?.period || { multiplier: 1, timespan: 'hour', text: '1h' };
 
-  // Track active chart instances for theme and style updates
+  // Track active chart instances, history controllers, and focused pane
   const activeChartsRef = useRef<Map<string, KLineChartPro>>(new Map());
   const primaryChartRef = useRef<KLineChartPro | null>(null);
+  const historyControllersRef = useRef<Map<string, DrawingHistoryController>>(new Map());
+  const activePaneIdRef = useRef<string>('main-1');
+  const [activeFavoriteTool, setActiveFavoriteTool] = useState<string | null>(null);
 
   const registerChart = useCallback((id: string, inst: KLineChartPro | null) => {
     if (inst) {
       activeChartsRef.current.set(id, inst);
       if (id === 'main-1' || id === 'split-h-1' || id === 'split-v-1' || id === 'split-t-1' || id === 'grid-4-1') {
         primaryChartRef.current = inst;
+        activePaneIdRef.current = id;
       }
     } else {
       activeChartsRef.current.delete(id);
@@ -793,6 +830,18 @@ export const TerminalPage: React.FC = () => {
         primaryChartRef.current = null;
       }
     }
+  }, []);
+
+  const registerHistory = useCallback((paneId: string, controller: DrawingHistoryController | null) => {
+    if (controller) {
+      historyControllersRef.current.set(paneId, controller);
+    } else {
+      historyControllersRef.current.delete(paneId);
+    }
+  }, []);
+
+  const handleFocusPane = useCallback((paneId: string) => {
+    activePaneIdRef.current = paneId;
   }, []);
 
   // Update styles across all open charts and persist
@@ -806,87 +855,95 @@ export const TerminalPage: React.FC = () => {
     });
   }, [theme]);
 
-  // Undo / Redo Stacks for Drawings
-  const undoStackRef = useRef<any[][]>([]);
-  const redoStackRef = useRef<any[][]>([]);
-  const isUndoRedoActionRef = useRef<boolean>(false);
-  const [, setCanUndo] = useState<boolean>(false);
-  const [, setCanRedo] = useState<boolean>(false);
-
-  const updateUndoRedoState = useCallback(() => {
-    setCanUndo(undoStackRef.current.length > 0);
-    setCanRedo(redoStackRef.current.length > 0);
+  const resolveActiveHistoryController = useCallback((): DrawingHistoryController | null => {
+    const focused = historyControllersRef.current.get(activePaneIdRef.current);
+    if (focused) return focused;
+    const first = historyControllersRef.current.values().next();
+    return first.done ? null : first.value;
   }, []);
 
-  const handleDrawingsUpdate = useCallback((drawings: any[]) => {
-    if (isUndoRedoActionRef.current) return;
-    undoStackRef.current.push(drawings);
-    if (undoStackRef.current.length > 50) {
-      undoStackRef.current.shift();
-    }
-    redoStackRef.current = [];
-    updateUndoRedoState();
-  }, [updateUndoRedoState]);
-
   const handleUndo = useCallback(() => {
-    const chart = primaryChartRef.current;
-    if (!chart || undoStackRef.current.length === 0) return;
-
-    isUndoRedoActionRef.current = true;
-    const currentState = chart.getDrawings?.(chart.getSymbol().ticker) ?? [];
-    redoStackRef.current.push(currentState);
-
-    const previousState = undoStackRef.current.pop() ?? [];
-    chart.setDrawings?.(chart.getSymbol().ticker, previousState);
-
-    updateUndoRedoState();
-    setTimeout(() => {
-      isUndoRedoActionRef.current = false;
-    }, 100);
-  }, [updateUndoRedoState]);
+    const controller = resolveActiveHistoryController();
+    controller?.undo();
+  }, [resolveActiveHistoryController]);
 
   const handleRedo = useCallback(() => {
-    const chart = primaryChartRef.current;
-    if (!chart || redoStackRef.current.length === 0) return;
+    const controller = resolveActiveHistoryController();
+    controller?.redo();
+  }, [resolveActiveHistoryController]);
 
-    isUndoRedoActionRef.current = true;
-    const currentState = chart.getDrawings?.(chart.getSymbol().ticker) ?? [];
-    undoStackRef.current.push(currentState);
-
-    const nextState = redoStackRef.current.pop() ?? [];
-    chart.setDrawings?.(chart.getSymbol().ticker, nextState);
-
-    updateUndoRedoState();
-    setTimeout(() => {
-      isUndoRedoActionRef.current = false;
-    }, 100);
-  }, [updateUndoRedoState]);
-
-  // Global Keyboard Shortcuts for Undo/Redo
+  // Global TradingView Keyboard Shortcuts for Undo (Ctrl+Z / Cmd+Z) & Redo (Ctrl+Y / Cmd+Y / Shift+Z)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const isTargetInput = ['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName);
-      if (isTargetInput) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
 
-      const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-      const modKey = isMac ? e.metaKey : e.ctrlKey;
+      const modKey = e.ctrlKey || e.metaKey;
+      if (!modKey || e.altKey) return;
 
-      if (modKey && (e.key === 'z' || e.key === 'Z')) {
+      const isUndo = e.code === 'KeyZ' && !e.shiftKey;
+      const isRedo = e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey);
+
+      if (isUndo) {
         e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
-      } else if (modKey && (e.key === 'y' || e.key === 'Y')) {
+        e.stopPropagation();
+        handleUndo();
+      } else if (isRedo) {
         e.preventDefault();
+        e.stopPropagation();
         handleRedo();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [handleUndo, handleRedo]);
+
+  const handleSelectFavoriteTool = useCallback((toolKey: string) => {
+    const targetChart =
+      activeChartsRef.current.get(activePaneIdRef.current) ||
+      primaryChartRef.current ||
+      activeChartsRef.current.values().next().value ||
+      null;
+    if (!targetChart) return;
+
+    setActiveFavoriteTool(toolKey);
+    const controller =
+      historyControllersRef.current.get(activePaneIdRef.current) ||
+      resolveActiveHistoryController();
+    const defaults = controller?.getDefaultCallbacks() ?? {};
+
+    try {
+      if (typeof (targetChart as any).createDrawing === 'function') {
+        (targetChart as any).createDrawing({
+          groupId: 'drawing_tools',
+          name: toolKey,
+          visible: true,
+          lock: false
+        });
+      } else {
+        targetChart.getWidget?.()?.createOverlay?.({
+          groupId: 'drawing_tools',
+          name: toolKey,
+          visible: true,
+          lock: false,
+          ...defaults
+        });
+      }
+    } catch (_) {}
+
+    setTimeout(() => {
+      setActiveFavoriteTool((prev) => (prev === toolKey ? null : prev));
+    }, 600);
+  }, [resolveActiveHistoryController]);
 
   // Persist symbol & timeframe
   const handleSaveState = useCallback((symbol: SymbolInfo, period: Period) => {
@@ -960,9 +1017,10 @@ export const TerminalPage: React.FC = () => {
             candleStyles={candleStyles}
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
-            onDrawingsUpdate={handleDrawingsUpdate}
             onSaveState={handleSaveState}
             chartRefCallback={(inst) => registerChart('main-1', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
         </div>
       )}
@@ -980,9 +1038,10 @@ export const TerminalPage: React.FC = () => {
             candleStyles={candleStyles}
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
-            onDrawingsUpdate={handleDrawingsUpdate}
             onSaveState={handleSaveState}
             chartRefCallback={(inst) => registerChart('split-h-1', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
           <SingleChartPane
             paneId="split-h-2"
@@ -993,6 +1052,8 @@ export const TerminalPage: React.FC = () => {
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
             chartRefCallback={(inst) => registerChart('split-h-2', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
         </div>
       )}
@@ -1010,9 +1071,10 @@ export const TerminalPage: React.FC = () => {
             candleStyles={candleStyles}
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
-            onDrawingsUpdate={handleDrawingsUpdate}
             onSaveState={handleSaveState}
             chartRefCallback={(inst) => registerChart('split-v-1', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
           <SingleChartPane
             paneId="split-v-2"
@@ -1023,6 +1085,8 @@ export const TerminalPage: React.FC = () => {
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
             chartRefCallback={(inst) => registerChart('split-v-2', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
         </div>
       )}
@@ -1041,9 +1105,10 @@ export const TerminalPage: React.FC = () => {
               candleStyles={candleStyles}
               onLayoutClick={() => setShowLayoutModal(true)}
               onOpenSettings={() => setShowSettingsModal(true)}
-              onDrawingsUpdate={handleDrawingsUpdate}
               onSaveState={handleSaveState}
               chartRefCallback={(inst) => registerChart('split-t-1', inst)}
+              onRegisterHistory={registerHistory}
+              onFocusPane={handleFocusPane}
             />
           </div>
           <div
@@ -1059,6 +1124,8 @@ export const TerminalPage: React.FC = () => {
               onLayoutClick={() => setShowLayoutModal(true)}
               onOpenSettings={() => setShowSettingsModal(true)}
               chartRefCallback={(inst) => registerChart('split-t-2', inst)}
+              onRegisterHistory={registerHistory}
+              onFocusPane={handleFocusPane}
             />
             <SingleChartPane
               paneId="split-t-3"
@@ -1069,6 +1136,8 @@ export const TerminalPage: React.FC = () => {
               onLayoutClick={() => setShowLayoutModal(true)}
               onOpenSettings={() => setShowSettingsModal(true)}
               chartRefCallback={(inst) => registerChart('split-t-3', inst)}
+              onRegisterHistory={registerHistory}
+              onFocusPane={handleFocusPane}
             />
           </div>
         </div>
@@ -1087,9 +1156,10 @@ export const TerminalPage: React.FC = () => {
             candleStyles={candleStyles}
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
-            onDrawingsUpdate={handleDrawingsUpdate}
             onSaveState={handleSaveState}
             chartRefCallback={(inst) => registerChart('grid-4-1', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
           <SingleChartPane
             paneId="grid-4-2"
@@ -1100,6 +1170,8 @@ export const TerminalPage: React.FC = () => {
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
             chartRefCallback={(inst) => registerChart('grid-4-2', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
           <SingleChartPane
             paneId="grid-4-3"
@@ -1110,6 +1182,8 @@ export const TerminalPage: React.FC = () => {
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
             chartRefCallback={(inst) => registerChart('grid-4-3', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
           <SingleChartPane
             paneId="grid-4-4"
@@ -1120,9 +1194,18 @@ export const TerminalPage: React.FC = () => {
             onLayoutClick={() => setShowLayoutModal(true)}
             onOpenSettings={() => setShowSettingsModal(true)}
             chartRefCallback={(inst) => registerChart('grid-4-4', inst)}
+            onRegisterHistory={registerHistory}
+            onFocusPane={handleFocusPane}
           />
         </div>
       )}
+
+      {/* TradingView-Style Favorite Drawing Tools Toolbar on Chart */}
+      <FavoriteDrawingsBar
+        theme={theme}
+        onSelectTool={handleSelectFavoriteTool}
+        activeTool={activeFavoriteTool}
+      />
 
       {/* TradingView-Style Chart Settings & Candle Color Customization Modal */}
       {showSettingsModal && (

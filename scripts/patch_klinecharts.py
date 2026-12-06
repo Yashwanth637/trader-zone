@@ -182,15 +182,101 @@ for filename in ['node_modules/@simahfud/klinecharts-pro/dist/klinecharts-pro.js
     with open(filename, 'w', encoding='utf-8') as f:
         f.write(code)
 
-# 10. Type definitions patch for ChartProOptions.onSettingClick
+    # Re-read for idempotent Phase 2 additions (data-tool-key + createDrawing/syncDrawings API)
+    with open(filename, 'r', encoding='utf-8') as f:
+        code = f.read()
+
+    # 11. Add data-tool-key to DrawingBar list items for reliable Favorites menu detection
+    old_li_js = '''            return pe.list.map((qt) => (() => {
+              const F = vo.cloneNode(!0), be = F.firstChild;
+              return F.$$click = () => {'''
+    new_li_js = '''            return pe.list.map((qt) => (() => {
+              const F = vo.cloneNode(!0), be = F.firstChild;
+              return F.setAttribute("data-tool-key", qt.key), F.$$click = () => {'''
+    if old_li_js in code:
+        code = code.replace(old_li_js, new_li_js)
+        print(f"[{filename}] Patched DrawingBar data-tool-key JS!")
+
+    old_li_umd = 'return pe.list.map(qt=>((()=>{const F=vo.cloneNode(!0),be=F.firstChild;return F.$$click=()=>{'
+    if old_li_umd in code:
+        code = code.replace(old_li_umd, 'return pe.list.map(qt=>((()=>{const F=vo.cloneNode(!0),be=F.firstChild;return F.setAttribute("data-tool-key",qt.key),F.$$click=()=>{')
+        print(f"[{filename}] Patched DrawingBar data-tool-key UMD!")
+
+    old_li_umd2 = '),we=F.firstChild;return F.$$click=()=>{de.setter(tn.key),'
+    new_li_umd2 = '),we=F.firstChild;return F.setAttribute("data-tool-key",tn.key),F.$$click=()=>{de.setter(tn.key),'
+    if old_li_umd2 in code:
+        code = code.replace(old_li_umd2, new_li_umd2)
+        print(f"[{filename}] Patched DrawingBar data-tool-key UMD2!")
+
+    # 12. Expose createDrawing and syncDrawings on internal ref & KLineChartPro wrapper
+    old_ref_js = '''    getDrawings: (E) => r.getDrawings(E) ?? [],
+    setDrawings: (E, N) => {
+      r.setDrawings(E, N), E === d().ticker && (n == null || n.removeOverlay(), N.forEach((Q) => tr(Q)));
+    },
+    getWidget: () => n'''
+    new_ref_js = '''    getDrawings: (E) => r.getDrawings(E) ?? [],
+    setDrawings: (E, N) => {
+      r.setDrawings(E, N), E === d().ticker && (n == null || n.removeOverlay(), N.forEach((Q) => tr(Q)));
+    },
+    createDrawing: (E) => (tr(E), kn()),
+    syncDrawings: () => kn(),
+    getWidget: () => n'''
+    if old_ref_js in code:
+        code = code.replace(old_ref_js, new_ref_js)
+        print(f"[{filename}] Patched createDrawing & syncDrawings ref JS!")
+
+    old_ref_umd = 'getDrawings:k=>r.getDrawings(k)??[],setDrawings:(k,N)=>{r.setDrawings(k,N),k===d().ticker&&(n==null||n.removeOverlay(),N.forEach(X=>Xr(X)))},getWidget:()=>n'
+    new_ref_umd = 'getDrawings:k=>r.getDrawings(k)??[],setDrawings:(k,N)=>{r.setDrawings(k,N),k===d().ticker&&(n==null||n.removeOverlay(),N.forEach(X=>Xr(X)))},createDrawing:k=>(Xr(k),Vn()),syncDrawings:()=>Vn(),getWidget:()=>n'
+    if old_ref_umd in code:
+        code = code.replace(old_ref_umd, new_ref_umd)
+        print(f"[{filename}] Patched createDrawing & syncDrawings ref UMD!")
+
+    old_cls_js = '''  setDrawings(e, n) {
+    var i, r;
+    (r = (i = this._chartApi) == null ? void 0 : i.setDrawings) == null || r.call(i, e, n);
+  }
+  getWidget() {'''
+    new_cls_js = '''  setDrawings(e, n) {
+    var i, r;
+    (r = (i = this._chartApi) == null ? void 0 : i.setDrawings) == null || r.call(i, e, n);
+  }
+  createDrawing(e) {
+    var n, i;
+    return (i = (n = this._chartApi) == null ? void 0 : n.createDrawing) == null ? void 0 : i.call(n, e);
+  }
+  syncDrawings() {
+    var e, n;
+    (n = (e = this._chartApi) == null ? void 0 : e.syncDrawings) == null || n.call(e);
+  }
+  getWidget() {'''
+    if old_cls_js in code:
+        code = code.replace(old_cls_js, new_cls_js)
+        print(f"[{filename}] Patched KLineChartPro.createDrawing & syncDrawings JS!")
+
+    old_cls_umd = 'setDrawings(e,n){var i,r;(r=(i=this._chartApi)==null?void 0:i.setDrawings)==null||r.call(i,e,n)}getWidget(){'
+    new_cls_umd = 'setDrawings(e,n){var i,r;(r=(i=this._chartApi)==null?void 0:i.setDrawings)==null||r.call(i,e,n)}createDrawing(e){var n,i;return(i=(n=this._chartApi)==null?void 0:n.createDrawing)==null?void 0:i.call(n,e)}syncDrawings(){var e,n;(n=(e=this._chartApi)==null?void 0:e.syncDrawings)==null||n.call(e)}getWidget(){'
+    if old_cls_umd in code:
+        code = code.replace(old_cls_umd, new_cls_umd)
+        print(f"[{filename}] Patched KLineChartPro.createDrawing & syncDrawings UMD!")
+
+    with open(filename, 'w', encoding='utf-8') as f:
+        f.write(code)
+
+# 10. Type definitions patch for ChartProOptions.onSettingClick and ChartPro.createDrawing / syncDrawings
 dts_path = 'node_modules/@simahfud/klinecharts-pro/dist/index.d.ts'
 if os.path.exists(dts_path):
     with open(dts_path, 'r', encoding='utf-8') as f:
         dts = f.read()
     if 'onSettingClick?: () => void;' not in dts and 'onLayoutClick?: () => void;' in dts:
         dts = dts.replace('onLayoutClick?: () => void;', 'onLayoutClick?: () => void;\n\tonSettingClick?: () => void;')
-        with open(dts_path, 'w', encoding='utf-8') as f:
-            f.write(dts)
         print(f"[{dts_path}] Patched ChartProOptions with onSettingClick!")
+    if 'createDrawing?(' not in dts and 'getWidget?(): any;' in dts:
+        dts = dts.replace('getWidget?(): any;', 'createDrawing?(overlay: any): any;\n\tsyncDrawings?(): void;\n\tgetWidget?(): any;')
+        print(f"[{dts_path}] Patched ChartPro interface with createDrawing & syncDrawings!")
+    if 'createDrawing(' not in dts and 'getWidget(): any;' in dts:
+        dts = dts.replace('getWidget(): any;', 'createDrawing(overlay: any): any;\n\tsyncDrawings(): void;\n\tgetWidget(): any;')
+        print(f"[{dts_path}] Patched KLineChartPro class with createDrawing & syncDrawings!")
+    with open(dts_path, 'w', encoding='utf-8') as f:
+        f.write(dts)
 
 print("Patch script complete.")

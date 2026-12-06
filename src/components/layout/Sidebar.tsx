@@ -1,10 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import logoImg from '../../assets/logo.png';
 import {
   LayoutDashboard,
-  BarChart3,
   Calendar,
   History,
   Sparkles,
@@ -22,7 +21,9 @@ import {
   Target,
   Flame,
   CalendarDays,
-  LayoutGrid
+  LayoutGrid,
+  Plus,
+  LucideIcon
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -30,17 +31,49 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   mobileOpen: boolean;
   onMobileClose: () => void;
+  onOpenAddTrade?: () => void;
 }
+
+interface SidebarNavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  badge?: 'version' | 'live';
+}
+
+const MAIN_NAV_ITEMS: SidebarNavItem[] = [
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/terminal', label: 'Web Terminal', icon: Tv },
+  { to: '/trades', label: 'Trade History', icon: History },
+  { to: '/journal', label: 'Journal', icon: Calendar },
+  { to: '/ai-2', label: 'Trader Zone AI', icon: Sparkles, badge: 'version' },
+  { to: '/hot-topics', label: 'Hot Topics', icon: Flame },
+  { to: '/calendar', label: 'Event Calendar', icon: CalendarDays, badge: 'live' },
+  { to: '/heatmap', label: 'Market Heatmap', icon: LayoutGrid, badge: 'live' },
+  { to: '/progress-tracker', label: '100 Trades Challenge', icon: Target },
+  { to: '/market-hours', label: 'Market Hours', icon: Clock },
+  { to: '/broker-hub', label: 'Broker Hub', icon: Layers },
+  { to: '/settings', label: 'Settings', icon: Sliders }
+];
+
+const ANALYTICS_NAV_ITEMS: SidebarNavItem[] = [
+  { to: '/analytics', label: 'Performance', icon: TrendingUp },
+  { to: '/reports', label: 'Reports', icon: FileText },
+  { to: '/day-view', label: 'Day View', icon: Calendar },
+  { to: '/strategies', label: 'Strategies', icon: Layers },
+  { to: '/replay', label: 'Trade Replay', icon: PlayCircle },
+  { to: '/share-cards', label: 'Share Cards', icon: Share2 }
+];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   collapsed,
   onToggleCollapse,
   mobileOpen,
-  onMobileClose
+  onMobileClose,
+  onOpenAddTrade
 }) => {
   const { user } = useAuth();
   const [analyticsOpen, setAnalyticsOpen] = useState(true);
-  const location = useLocation();
 
   const desktopSidebarRef = useRef<HTMLElement>(null);
   const mobileSidebarRef = useRef<HTMLDivElement>(null);
@@ -71,13 +104,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           if ((deltaY > 0 && canScrollDown) || (deltaY < 0 && canScrollUp)) {
             scroller.scrollTop += deltaY;
           }
-          // Strictly prevent document/main page scroll
           e.preventDefault();
           return;
         }
 
-        // If hovering inside scroller:
-        // Prevent scroll past top or past bottom so it never chains to main page
+        // Prevent scroll chaining past top or bottom of sidebar
         if (deltaY < 0 && !canScrollUp) {
           e.preventDefault();
         } else if (deltaY > 0 && !canScrollDown) {
@@ -100,318 +131,205 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [mobileOpen, collapsed]);
 
-  const isAnalyticsActive = [
-    '/analytics',
-    '/reports',
-    '/day-view',
-    '/strategies',
-    '/replay',
-    '/share-cards'
-  ].some(path => location.pathname.startsWith(path));
+  const navClass = (isActive: boolean, isCollapsed: boolean) =>
+    `sidebar-nav-item ${isActive ? 'active' : ''} ${isCollapsed ? 'justify-center !px-0 !w-10 !h-10 mx-auto' : ''}`;
 
-  const navClass = (isActive: boolean) =>
-    `sidebar-nav-item ${isActive ? 'active' : ''} ${collapsed ? 'justify-center !px-0' : ''}`;
+  const renderBadge = (badge?: 'version' | 'live') => {
+    if (badge === 'version') {
+      return <span className="sidebar-badge sidebar-badge-version">2.0</span>;
+    }
+    if (badge === 'live') {
+      return (
+        <span className="sidebar-badge sidebar-badge-live">
+          <span className="sidebar-badge-dot" />
+          LIVE
+        </span>
+      );
+    }
+    return null;
+  };
 
-  const renderSidebar = (scrollerRef: React.RefObject<HTMLDivElement>) => (
-    <div className="flex flex-col h-full sidebar-container">
-      {/* Brand Header */}
-      <div className="flex items-center justify-between h-16 px-3.5 border-b border-[var(--sidebar-border)] shrink-0">
-        {!collapsed && (
-          <NavLink to="/dashboard" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-xl overflow-hidden border border-[var(--sidebar-border)] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-[var(--sidebar-bg)] shrink-0">
-              <img src={logoImg} alt="Trader Zone Logo" className="w-full h-full object-cover" />
-            </div>
-            <div className="flex items-baseline font-black text-lg tracking-tight">
-              <span className="text-[var(--text-hover)]">Trader</span>
-              <span className="text-[var(--text-inactive)] ml-1 font-semibold">Zone 2.0</span>
-            </div>
-          </NavLink>
-        )}
-        {collapsed && (
-          <NavLink to="/dashboard" className="mx-auto" title="Trader Zone">
-            <div className="w-9 h-9 rounded-xl overflow-hidden border border-[var(--sidebar-border)] flex items-center justify-center shadow-sm hover:scale-105 transition-transform bg-[var(--sidebar-bg)] shrink-0">
-              <img src={logoImg} alt="Trader Zone Logo" className="w-full h-full object-cover" />
-            </div>
-          </NavLink>
-        )}
-        <button
-          onClick={onToggleCollapse}
-          className="hidden md:flex items-center justify-center w-8 h-8 rounded-lg text-[var(--text-inactive)] hover:text-[var(--text-hover)] hover:bg-[var(--item-hover-bg)] transition-colors"
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-        >
-          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        </button>
-      </div>
+  const renderSidebar = (scrollerRef: React.RefObject<HTMLDivElement>, isMobileDrawer = false) => {
+    const isCollapsed = collapsed && !isMobileDrawer;
 
-      {/* Navigation Links - Isolated Scroll Area */}
-      <div
-        ref={scrollerRef}
-        className="flex-1 sidebar-scroll-area px-3 py-4 space-y-1.5 overscroll-contain"
-      >
-        {/* Main Dashboard */}
-        <NavLink
-          to="/dashboard"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Dashboard" : undefined}
-        >
-          <LayoutDashboard className="shrink-0" />
-          {!collapsed && <span>Dashboard</span>}
-        </NavLink>
+    return (
+      <div className="flex flex-col h-full sidebar-container">
+        {/* Brand Header */}
+        <div className="flex items-center justify-between h-16 px-4 shrink-0">
+          {!isCollapsed ? (
+            <NavLink to="/dashboard" onClick={onMobileClose} className="flex items-center gap-2.5 group">
+              <div className="w-8 h-8 rounded-xl overflow-hidden border border-[var(--sidebar-border)] flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform bg-[var(--sidebar-bg)] shrink-0">
+                <img src={logoImg} alt="Trader Zone Logo" className="w-full h-full object-cover" />
+              </div>
+              <div className="flex items-baseline text-[16px] tracking-tight uppercase">
+                <span className="font-black text-[var(--text-hover)]">Trader</span>
+                <span className="font-normal text-[var(--text-inactive)] ml-1">Zone</span>
+              </div>
+            </NavLink>
+          ) : (
+            <NavLink to="/dashboard" onClick={onMobileClose} className="mx-auto" title="Trader Zone">
+              <div className="w-9 h-9 rounded-xl overflow-hidden border border-[var(--sidebar-border)] flex items-center justify-center shadow-sm hover:scale-105 transition-transform bg-[var(--sidebar-bg)] shrink-0">
+                <img src={logoImg} alt="Trader Zone Logo" className="w-full h-full object-cover" />
+              </div>
+            </NavLink>
+          )}
+        </div>
 
-        {/* Analytics Dropdown Group */}
-        <div>
-          <div
-            onClick={() => setAnalyticsOpen(!analyticsOpen)}
-            className={`sidebar-nav-item ${isAnalyticsActive ? 'active' : ''} ${analyticsOpen ? 'expanded' : ''} ${collapsed ? 'justify-center !px-0' : ''}`}
-            title={collapsed ? "Analytics" : undefined}
-          >
-            <BarChart3 className="shrink-0" />
-            {!collapsed && (
-              <>
-                <span>Analytics</span>
-                <ChevronDown className="sidebar-chevron" />
-              </>
+        {/* Primary Purple CTA Pill (+ Add Trade) */}
+        {onOpenAddTrade && (
+          <div className={`px-3.5 pb-3 shrink-0 ${isCollapsed ? 'flex justify-center' : ''}`}>
+            {!isCollapsed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAddTrade();
+                  onMobileClose();
+                }}
+                className="sidebar-cta-pill"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.3} />
+                <span>Add Trade</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenAddTrade}
+                title="Add Trade"
+                className="sidebar-cta-pill !w-10 !h-10 !px-0"
+              >
+                <Plus className="w-4 h-4" strokeWidth={2.3} />
+              </button>
             )}
           </div>
+        )}
 
-          {(!collapsed || mobileOpen) && (
-            <div className={`sidebar-submenu ${analyticsOpen ? 'open' : ''}`}>
-              <div className="sidebar-submenu-inner py-1 space-y-0.5">
-                <NavLink
-                  to="/analytics"
-                  onClick={onMobileClose}
-                  className={({ isActive }) => isActive ? 'active' : ''}
-                >
-                  <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                  <span>Performance</span>
-                </NavLink>
-                <NavLink
-                  to="/reports"
-                  onClick={onMobileClose}
-                  className={({ isActive }) => isActive ? 'active' : ''}
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span>Reports</span>
-                </NavLink>
-                <NavLink
-                  to="/day-view"
-                  onClick={onMobileClose}
-                  className={({ isActive }) => isActive ? 'active' : ''}
-                >
-                  <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  <span>Day View</span>
-                </NavLink>
-                <NavLink
-                  to="/strategies"
-                  onClick={onMobileClose}
-                  className={({ isActive }) => isActive ? 'active' : ''}
-                >
-                  <Layers className="w-3.5 h-3.5 shrink-0" />
-                  <span>Strategies</span>
-                </NavLink>
-                <NavLink
-                  to="/replay"
-                  onClick={onMobileClose}
-                  className={({ isActive }) => isActive ? 'active' : ''}
-                >
-                  <PlayCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>Trade Replay</span>
-                </NavLink>
-                <NavLink
-                  to="/share-cards"
-                  onClick={onMobileClose}
-                  className={({ isActive }) => isActive ? 'active' : ''}
-                >
-                  <Share2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Share Cards</span>
-                </NavLink>
+        {/* Navigation Links - Isolated Scroll Area */}
+        <div
+          ref={scrollerRef}
+          className="flex-1 sidebar-scroll-area px-3 py-1.5 space-y-1 overscroll-contain"
+        >
+          {/* MAIN Section */}
+          {!isCollapsed && <div className="sidebar-section-label">MAIN</div>}
+
+          <div className="space-y-1">
+            {MAIN_NAV_ITEMS.map(({ to, label, icon: Icon, badge }) => (
+              <NavLink
+                key={to}
+                to={to}
+                onClick={onMobileClose}
+                className={({ isActive }) => navClass(isActive, isCollapsed)}
+                title={isCollapsed ? label : undefined}
+              >
+                {({ isActive }) => (
+                  <>
+                    {isActive && <span className="sidebar-active-sparkles" aria-hidden="true" />}
+                    <Icon className="shrink-0" strokeWidth={1.65} />
+                    {!isCollapsed && (
+                      badge ? (
+                        <div className="flex items-center justify-between w-full min-w-0">
+                          <span className="truncate">{label}</span>
+                          {renderBadge(badge)}
+                        </div>
+                      ) : (
+                        <span className="truncate">{label}</span>
+                      )
+                    )}
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
+
+          <div className="pt-3">
+            {/* ANALYTICS Collapsible Section */}
+            {!isCollapsed && (
+              <button
+                type="button"
+                onClick={() => setAnalyticsOpen(!analyticsOpen)}
+                className={`w-full flex items-center justify-between sidebar-section-label sidebar-analytics-toggle cursor-pointer hover:text-[var(--text-hover)] transition-colors ${
+                  analyticsOpen ? 'expanded' : ''
+                }`}
+              >
+                <span>ANALYTICS</span>
+                <ChevronDown className="sidebar-chevron" strokeWidth={1.8} />
+              </button>
+            )}
+
+            <div className={`sidebar-submenu ${isCollapsed || analyticsOpen ? 'open' : ''}`}>
+              <div className="sidebar-submenu-inner py-1 space-y-1">
+                {ANALYTICS_NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    onClick={onMobileClose}
+                    className={({ isActive }) =>
+                      `${isActive ? 'active' : ''} ${isCollapsed ? 'justify-center !px-0 !w-10 !h-10 mx-auto' : ''}`
+                    }
+                    title={isCollapsed ? label : undefined}
+                  >
+                    {({ isActive }) => (
+                      <>
+                        {isActive && <span className="sidebar-active-sparkles" aria-hidden="true" />}
+                        <Icon className="shrink-0" strokeWidth={1.65} />
+                        {!isCollapsed && <span className="truncate">{label}</span>}
+                      </>
+                    )}
+                  </NavLink>
+                ))}
               </div>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Web Terminal */}
-        <NavLink
-          to="/terminal"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Web Terminal" : undefined}
-        >
-          <Tv className="shrink-0" />
-          {!collapsed && <span>Web Terminal</span>}
-        </NavLink>
-
-        {/* Trade History */}
-        <NavLink
-          to="/trades"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Trade History" : undefined}
-        >
-          <History className="shrink-0" />
-          {!collapsed && <span>Trade History</span>}
-        </NavLink>
-
-        {/* Calendar Journal */}
-        <NavLink
-          to="/journal"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Journal" : undefined}
-        >
-          <Calendar className="shrink-0" />
-          {!collapsed && <span>Journal</span>}
-        </NavLink>
-
-        {/* Trader Zone AI 2.0 */}
-        <NavLink
-          to="/ai-2"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Trader Zone AI 2.0" : undefined}
-        >
-          <Sparkles className="shrink-0" />
-          {!collapsed && (
-            <div className="flex items-center justify-between w-full">
-              <span>Trader Zone AI</span>
-              <span className="sidebar-badge sidebar-badge-version">2.0</span>
-            </div>
-          )}
-        </NavLink>
-
-        {/* Hot Topics */}
-        <NavLink
-          to="/hot-topics"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Hot Topics" : undefined}
-        >
-          <Flame className="shrink-0" />
-          {!collapsed && <span>Hot Topics</span>}
-        </NavLink>
-
-        {/* Event Calendar */}
-        <NavLink
-          to="/calendar"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Event Calendar" : undefined}
-        >
-          <CalendarDays className="shrink-0" />
-          {!collapsed && (
-            <div className="flex items-center justify-between w-full">
-              <span>Event Calendar</span>
-              <span className="sidebar-badge sidebar-badge-live">
-                <span className="sidebar-badge-dot" />
-                LIVE
-              </span>
-            </div>
-          )}
-        </NavLink>
-
-        {/* Market Heatmap (Crypto & Gold) */}
-        <NavLink
-          to="/heatmap"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Market Heatmap" : undefined}
-        >
-          <LayoutGrid className="shrink-0" />
-          {!collapsed && (
-            <div className="flex items-center justify-between w-full">
-              <span>Market Heatmap</span>
-              <span className="sidebar-badge sidebar-badge-live">
-                <span className="sidebar-badge-dot" />
-                LIVE
-              </span>
-            </div>
-          )}
-        </NavLink>
-
-        {/* 100 Trades Challenge */}
-        <NavLink
-          to="/progress-tracker"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "100 Trades Challenge" : undefined}
-        >
-          <Target className="shrink-0" />
-          {!collapsed && <span>100 Trades Challenge</span>}
-        </NavLink>
-
-        {/* Market Hours */}
-        <NavLink
-          to="/market-hours"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Market Hours" : undefined}
-        >
-          <Clock className="shrink-0" />
-          {!collapsed && <span>Market Hours</span>}
-        </NavLink>
-
-        {/* Broker Hub */}
-        <NavLink
-          to="/broker-hub"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Broker Hub" : undefined}
-        >
-          <Layers className="shrink-0" />
-          {!collapsed && <span>Broker Hub</span>}
-        </NavLink>
-
-        {/* Settings */}
-        <NavLink
-          to="/settings"
-          onClick={onMobileClose}
-          className={({ isActive }) => navClass(isActive)}
-          title={collapsed ? "Settings" : undefined}
-        >
-          <Sliders className="shrink-0" />
-          {!collapsed && <span>Settings</span>}
-        </NavLink>
+        {/* Footer User Info */}
+        {!isCollapsed && (
+          <div className="sidebar-footer mt-auto px-3 py-2.5 border-t border-[var(--sidebar-border)] shrink-0">
+            <NavLink
+              to={user ? '/settings' : '/login'}
+              onClick={onMobileClose}
+              className="p-2 rounded-xl hover:bg-[var(--item-hover-bg)] transition-colors block group"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-full bg-[var(--badge-version-bg)] border border-[var(--badge-version-border)] flex items-center justify-center text-[var(--badge-version-text)] font-bold text-xs shadow-sm shrink-0">
+                  {user?.name ? user.name.slice(0, 2).toUpperCase() : 'TZ'}
+                </div>
+                <div className="overflow-hidden">
+                  <div className="text-[12.5px] font-semibold text-[var(--text-hover)] truncate">
+                    {user ? user.name : 'Guest Trader'}
+                  </div>
+                  <div className="text-[10.5px] text-[var(--text-sub-item)] truncate">
+                    {user ? user.email : 'Click to Sign In / Sync'}
+                  </div>
+                </div>
+              </div>
+            </NavLink>
+          </div>
+        )}
       </div>
-
-      {/* Footer User Info - Strictly Solid Matte */}
-      {!collapsed && (
-        <div className="sidebar-footer mt-auto px-3 py-3 border-t border-[var(--sidebar-border)] shrink-0">
-          <NavLink
-            to={user ? "/settings" : "/login"}
-            onClick={onMobileClose}
-            className="p-2.5 rounded-xl hover:bg-[var(--item-hover-bg)] transition-colors block group"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-[var(--item-active-bg)] border border-[var(--item-active-border)] flex items-center justify-center text-[var(--text-hover)] font-bold text-xs shadow-sm shrink-0">
-                {user?.name ? user.name.slice(0, 2).toUpperCase() : 'TZ'}
-              </div>
-              <div className="overflow-hidden">
-                <div className="text-xs font-semibold text-[var(--text-hover)] truncate">
-                  {user ? user.name : 'Guest Trader'}
-                </div>
-                <div className="text-[10px] text-[var(--text-sub-item)] truncate">
-                  {user ? user.email : 'Click to Sign In / Sync'}
-                </div>
-              </div>
-            </div>
-          </NavLink>
-        </div>
-      )}
-    </div>
-  );
+    );
+  };
 
   return (
     <>
       {/* Desktop Sidebar */}
       <aside
         ref={desktopSidebarRef}
-        className={`hidden md:block fixed top-0 left-0 h-screen z-30 transition-all duration-300 overflow-hidden ${
-          collapsed ? 'w-16' : 'w-[268px]'
+        className={`hidden md:block fixed top-0 left-0 h-screen z-[45] transition-all duration-300 overflow-visible ${
+          collapsed ? 'w-16' : 'w-[252px]'
         }`}
-        style={{ width: collapsed ? '4rem' : 'var(--sidebar-width, 268px)' }}
+        style={{ width: collapsed ? '4rem' : 'var(--sidebar-width, 252px)' }}
       >
-        {renderSidebar(desktopScrollRef)}
+        {renderSidebar(desktopScrollRef, false)}
+
+        {/* Reference-Style Floating Edge Collapse Toggle Pill */}
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          className="sidebar-collapse-btn hidden md:flex items-center justify-center w-6 h-6 rounded-md absolute top-5 -right-3 z-40 transition-colors cursor-pointer"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+        </button>
       </aside>
 
       {/* Mobile Drawer */}
@@ -423,9 +341,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
           <div
             ref={mobileSidebarRef}
-            className="relative w-[268px] h-full sidebar-container shadow-2xl z-10 animate-in slide-in-from-left duration-200 overflow-hidden"
+            className="relative w-[252px] h-full sidebar-container shadow-2xl z-10 animate-in slide-in-from-left duration-200 overflow-hidden"
           >
-            {renderSidebar(mobileScrollRef)}
+            {renderSidebar(mobileScrollRef, true)}
           </div>
         </div>
       )}

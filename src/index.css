@@ -19,25 +19,37 @@
   }
 
   .dark {
-    /* Pure Black Dark Mode */
-    --bg-app: #000000;
-    --bg-surface: #000000;
-    --bg-card: #0b0b0e;
-    --bg-card-hover: #121217;
-    --text-primary: #ffffff;
-    --text-secondary: #94a3b8;
-    --text-muted: #64748b;
+    /* Deep Matte #0A0A0A Dark Mode */
+    --bg-app: #0A0A0A;
+    --bg-surface: #0A0A0A;
+    --bg-card: #111115;
+    --bg-card-hover: #17171D;
+    --text-primary: #F4F4F5;
+    --text-secondary: #9CA3AF;
+    --text-muted: #6B7280;
     --border-subtle: rgba(255, 255, 255, 0.08);
     --border-divider: rgba(255, 255, 255, 0.07);
-    --border-glow: rgba(139, 92, 246, 0.4);
+    --border-glow: rgba(139, 92, 246, 0.42);
     --card-shadow: 0 4px 25px -3px rgba(0, 0, 0, 0.85);
   }
 
   body {
     background-color: var(--bg-app);
     color: var(--text-primary);
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    letter-spacing: -0.008em;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  h1 {
+    letter-spacing: -0.02em;
+  }
+
+  h2, h3 {
+    letter-spacing: -0.015em;
   }
 
   /* All numeric figures, metrics, badges, tables, and mono elements across the app use Arial */
@@ -159,74 +171,84 @@
 
 @layer components {
   /* =========================================================================
-     TraderZone Solid Sidebar Design Tokens (Monochrome Solid Accent)
-     Strictly solid matte surfaces — zero metallic gradients
+     TraderZone Ambient Sidebar Design Tokens (Purple Ambience + Light/Dark)
+     Styled after reference layout with rounded active glow pills & sparkles
      ========================================================================= */
 
   :root,
   [data-theme="light"],
   .light {
-    --sidebar-width: 268px;
+    --sidebar-width: 252px;
     --sidebar-bg: #FFFFFF;
-    --sidebar-border: #E4E7EC;
-    --sidebar-divider: #ECEFF4;
-    --sidebar-tree-line: #E4E7EC;
+    --sidebar-border: #E5E7EB;
+    --sidebar-divider: #F1F5F9;
+    --sidebar-tree-line: #E2E8F0;
 
-    --sidebar-text-primary: #101828;
+    --sidebar-text-primary: #0F172A;
     --sidebar-text-inactive: #475467;
-    --sidebar-text-sub-item: #667085;
-    --sidebar-text-hover: #101828;
+    --sidebar-text-sub-item: #64748B;
+    --sidebar-text-hover: #0F172A;
+    --sidebar-section-label: #94A3B8;
 
-    --sidebar-item-hover-bg: #F5F7FA;
-    --sidebar-item-active-bg: #F2F4F8;
-    --sidebar-item-active-border: #DCE1EA;
-    --sidebar-item-active-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
-    --sidebar-accent-solid: #0F172A;
+    --sidebar-item-hover-bg: #F5F3FF;
+    --sidebar-item-active-bg: linear-gradient(95deg, #FAF8FF 0%, #EDE9FE 55%, #DDD6FE 100%);
+    --sidebar-item-active-border: rgba(139, 92, 246, 0.38);
+    --sidebar-item-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 14px rgba(139, 92, 246, 0.14);
+    --sidebar-item-active-text: #4C1D95;
+    --sidebar-item-active-icon: #6D28D9;
+    --sidebar-accent-solid: #7C3AED;
+    --sidebar-sparkle-color: #7C3AED;
+    --sidebar-collapse-bg: #F8FAFC;
+    --sidebar-collapse-border: #E2E8F0;
 
-    /* Pure Monochrome Badges (No blue/green/purple) */
-    --sidebar-badge-version-bg: #F2F4F8;
-    --sidebar-badge-version-text: #101828;
-    --sidebar-badge-version-border: #DCE1EA;
+    --sidebar-badge-version-bg: #F3E8FF;
+    --sidebar-badge-version-text: #6D28D9;
+    --sidebar-badge-version-border: #DDD6FE;
 
-    --sidebar-badge-live-bg: #F2F4F8;
-    --sidebar-badge-live-text: #101828;
-    --sidebar-badge-live-border: #DCE1EA;
-    --sidebar-badge-live-dot: #475467;
+    --sidebar-badge-live-bg: #F5F3FF;
+    --sidebar-badge-live-text: #6D28D9;
+    --sidebar-badge-live-border: #DDD6FE;
+    --sidebar-badge-live-dot: #8B5CF6;
   }
 
   html.dark,
   html[data-theme="dark"],
   [data-theme="dark"],
   .dark {
-    --sidebar-width: 268px;
-    --sidebar-bg: #0C0D10;
-    --sidebar-border: #1E2028;
-    --sidebar-divider: #1A1D24;
-    --sidebar-tree-line: #22252E;
+    --sidebar-width: 252px;
+    --sidebar-bg: #0D0D10;
+    --sidebar-border: rgba(255, 255, 255, 0.07);
+    --sidebar-divider: rgba(255, 255, 255, 0.06);
+    --sidebar-tree-line: rgba(255, 255, 255, 0.08);
 
-    --sidebar-text-primary: #F3F4F6;
+    --sidebar-text-primary: #F4F4F5;
     --sidebar-text-inactive: #9CA3AF;
-    --sidebar-text-sub-item: #7B8291;
+    --sidebar-text-sub-item: #8E95A2;
     --sidebar-text-hover: #FFFFFF;
+    --sidebar-section-label: #6B7280;
 
-    --sidebar-item-hover-bg: #14161B;
-    --sidebar-item-active-bg: #181B22;
-    --sidebar-item-active-border: #2A2F3D;
-    --sidebar-item-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 2px 6px rgba(0, 0, 0, 0.35);
-    --sidebar-accent-solid: #FFFFFF;
+    --sidebar-item-hover-bg: rgba(255, 255, 255, 0.045);
+    --sidebar-item-active-bg: linear-gradient(95deg, rgba(17, 15, 26, 0.96) 0%, rgba(91, 33, 182, 0.34) 58%, rgba(139, 92, 246, 0.42) 100%);
+    --sidebar-item-active-border: rgba(167, 139, 250, 0.42);
+    --sidebar-item-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 20px rgba(139, 92, 246, 0.25);
+    --sidebar-item-active-text: #FFFFFF;
+    --sidebar-item-active-icon: #FFFFFF;
+    --sidebar-accent-solid: #A78BFA;
+    --sidebar-sparkle-color: #FFFFFF;
+    --sidebar-collapse-bg: #16161B;
+    --sidebar-collapse-border: #272730;
 
-    /* Pure Monochrome Badges (No blue/green/purple) */
-    --sidebar-badge-version-bg: #181B22;
-    --sidebar-badge-version-text: #F3F4F6;
-    --sidebar-badge-version-border: #2A2F3D;
+    --sidebar-badge-version-bg: rgba(139, 92, 246, 0.16);
+    --sidebar-badge-version-text: #C4B5FD;
+    --sidebar-badge-version-border: rgba(167, 139, 250, 0.32);
 
-    --sidebar-badge-live-bg: #181B22;
-    --sidebar-badge-live-text: #F3F4F6;
-    --sidebar-badge-live-border: #2A2F3D;
-    --sidebar-badge-live-dot: #9CA3AF;
+    --sidebar-badge-live-bg: rgba(139, 92, 246, 0.14);
+    --sidebar-badge-live-text: #DDD6FE;
+    --sidebar-badge-live-border: rgba(167, 139, 250, 0.3);
+    --sidebar-badge-live-dot: #A78BFA;
   }
 
-  /* Solid Matte Sidebar Container */
+  /* Sidebar Container */
   .sidebar-container {
     --text-primary: var(--sidebar-text-primary);
     --text-inactive: var(--sidebar-text-inactive);
@@ -237,6 +259,8 @@
     --item-active-bg: var(--sidebar-item-active-bg);
     --item-active-border: var(--sidebar-item-active-border);
     --item-active-shadow: var(--sidebar-item-active-shadow);
+    --item-active-text: var(--sidebar-item-active-text);
+    --item-active-icon: var(--sidebar-item-active-icon);
     --accent-solid: var(--sidebar-accent-solid);
 
     --badge-version-bg: var(--sidebar-badge-version-bg);
@@ -268,6 +292,47 @@
     overscroll-behavior-y: contain;
   }
 
+  /* Primary Purple CTA Pill (+ Add Trade) */
+  .sidebar-cta-pill {
+    width: 100%;
+    height: 40px;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #A855F7 0%, #8B5CF6 50%, #7C3AED 100%);
+    color: #FFFFFF !important;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 4px 20px rgba(139, 92, 246, 0.36);
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+  }
+
+  .sidebar-cta-pill:hover {
+    filter: brightness(1.06);
+    box-shadow: 0 6px 26px rgba(139, 92, 246, 0.48);
+    transform: translateY(-0.5px);
+  }
+
+  .sidebar-cta-pill:active {
+    transform: translateY(0);
+  }
+
+  /* Section Header (MAIN, ANALYTICS) */
+  .sidebar-section-label {
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--sidebar-section-label);
+    padding: 4px 12px;
+    user-select: none;
+  }
+
   /* Independent scroll area for sidebar */
   .sidebar-scroll-area {
     overflow-y: auto;
@@ -286,44 +351,52 @@
 
   .dark .sidebar-scroll-area::-webkit-scrollbar-thumb,
   [data-theme="dark"] .sidebar-scroll-area::-webkit-scrollbar-thumb {
-    background: #2A2F3D;
+    background: rgba(139, 92, 246, 0.28);
     border-radius: 4px;
   }
 
   .light .sidebar-scroll-area::-webkit-scrollbar-thumb,
   [data-theme="light"] .sidebar-scroll-area::-webkit-scrollbar-thumb,
   html:not(.dark) .sidebar-scroll-area::-webkit-scrollbar-thumb {
-    background: #DCE1EA;
+    background: #CBD5E1;
     border-radius: 4px;
   }
 
   /* Nav Item */
   .sidebar-nav-item {
-    min-height: 44px;
-    padding: 0 12px;
+    min-height: 40px;
+    padding: 0 13px;
     display: flex;
     align-items: center;
-    gap: 12px;
-    border-radius: 10px;
+    gap: 11px;
+    border-radius: 9999px;
     color: var(--text-inactive);
     text-decoration: none;
-    font-size: 14px;
-    font-weight: 500;
+    font-size: 13.5px;
+    font-weight: 450;
     border: 1px solid transparent;
     cursor: pointer;
     background: transparent;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
     position: relative;
     width: 100%;
+    overflow: hidden;
     user-select: none;
   }
 
   .sidebar-nav-item svg {
-    width: 18px;
-    height: 18px;
+    width: 17px;
+    height: 17px;
     color: var(--text-inactive);
     flex-shrink: 0;
-    transition: color 0.15s ease;
+    transition: color 0.16s ease;
+    position: relative;
+    z-index: 2;
+  }
+
+  .sidebar-nav-item > *:not(.sidebar-active-sparkles) {
+    position: relative;
+    z-index: 2;
   }
 
   .sidebar-nav-item:hover {
@@ -335,38 +408,44 @@
     color: var(--text-hover);
   }
 
-  /* Active Item - Strictly solid matte surface with solid accent */
+  /* Active Item - Ambient Purple Pill Glow matching reference image */
   .sidebar-nav-item.active {
-    color: var(--text-hover) !important;
+    color: var(--item-active-text) !important;
     background: var(--item-active-bg) !important;
     border: 1px solid var(--item-active-border) !important;
     box-shadow: var(--item-active-shadow) !important;
     font-weight: 600 !important;
   }
 
-  .sidebar-nav-item.active::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 0 2px 2px 0;
-    background: var(--accent-solid);
-  }
-
   .sidebar-nav-item.active svg {
-    color: var(--accent-solid) !important;
+    color: var(--item-active-icon) !important;
   }
 
-  /* Badges - Pure Monochrome Solid */
+  /* Subtle Sparkle Dots overlay inside Active Pill */
+  .sidebar-active-sparkles {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.9;
+    background-image:
+      radial-gradient(1.3px 1.3px at 66% 32%, var(--sidebar-sparkle-color) 100%, transparent),
+      radial-gradient(1.1px 1.1px at 74% 66%, var(--sidebar-sparkle-color) 100%, transparent),
+      radial-gradient(1.5px 1.5px at 81% 28%, rgba(167, 139, 250, 0.95) 100%, transparent),
+      radial-gradient(1px 1px at 86% 56%, var(--sidebar-sparkle-color) 100%, transparent),
+      radial-gradient(1.2px 1.2px at 91% 38%, rgba(196, 181, 253, 0.9) 100%, transparent),
+      radial-gradient(1px 1px at 78% 78%, rgba(167, 139, 250, 0.85) 100%, transparent),
+      radial-gradient(1.1px 1.1px at 94% 68%, var(--sidebar-sparkle-color) 100%, transparent);
+  }
+
+  /* Badges */
   .sidebar-badge {
     margin-left: auto;
     padding: 2px 7px;
-    border-radius: 6px;
-    font-size: 10px;
+    border-radius: 9999px;
+    font-size: 9.5px;
     font-weight: 700;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
     line-height: 1.2;
     display: inline-flex;
     align-items: center;
@@ -395,20 +474,20 @@
     display: inline-block;
   }
 
-  /* Dropdown Submenu */
+  /* Dropdown Submenu (ANALYTICS) */
   .sidebar-chevron {
     margin-left: auto;
-    width: 16px !important;
-    height: 16px !important;
-    color: var(--text-inactive);
+    width: 15px !important;
+    height: 15px !important;
+    color: var(--sidebar-section-label);
     transition: transform 0.2s ease, color 0.15s ease;
   }
 
-  .sidebar-nav-item:hover .sidebar-chevron {
+  .sidebar-analytics-toggle:hover .sidebar-chevron {
     color: var(--text-hover);
   }
 
-  .sidebar-nav-item.expanded .sidebar-chevron {
+  .sidebar-analytics-toggle.expanded .sidebar-chevron {
     transform: rotate(180deg);
   }
 
@@ -425,31 +504,38 @@
   .sidebar-submenu-inner {
     overflow: hidden;
     position: relative;
-    margin-left: 19px;
-    padding-left: 10px;
-    border-left: 1px solid var(--sidebar-tree-line);
   }
 
   .sidebar-submenu a {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 7px 10px;
-    color: var(--text-sub-item);
+    gap: 11px;
+    min-height: 37px;
+    padding: 0 13px;
+    color: var(--text-inactive);
     text-decoration: none;
     font-size: 13px;
-    font-weight: 500;
-    border-radius: 8px;
+    font-weight: 450;
+    border-radius: 9999px;
     border: 1px solid transparent;
-    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    position: relative;
+    overflow: hidden;
+    transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
   }
 
   .sidebar-submenu a svg {
-    width: 14px;
-    height: 14px;
-    color: var(--text-sub-item);
+    width: 15px;
+    height: 15px;
+    color: var(--text-inactive);
     flex-shrink: 0;
-    transition: color 0.15s ease;
+    transition: color 0.16s ease;
+    position: relative;
+    z-index: 2;
+  }
+
+  .sidebar-submenu a > *:not(.sidebar-active-sparkles) {
+    position: relative;
+    z-index: 2;
   }
 
   .sidebar-submenu a:hover {
@@ -462,7 +548,7 @@
   }
 
   .sidebar-submenu a.active {
-    color: var(--text-hover);
+    color: var(--item-active-text);
     font-weight: 600;
     background: var(--item-active-bg);
     border: 1px solid var(--item-active-border);
@@ -470,7 +556,20 @@
   }
 
   .sidebar-submenu a.active svg {
-    color: var(--accent-solid);
+    color: var(--item-active-icon);
+  }
+
+  /* Collapse Edge Button */
+  .sidebar-collapse-btn {
+    background: var(--sidebar-collapse-bg);
+    border: 1px solid var(--sidebar-collapse-border);
+    color: var(--text-inactive);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+
+  .sidebar-collapse-btn:hover {
+    color: var(--text-hover);
+    border-color: rgba(139, 92, 246, 0.4);
   }
 
   /* Divider */
@@ -494,7 +593,7 @@
   }
 
   .glass-panel {
-    background: rgba(10, 10, 14, 0.85);
+    background: rgba(10, 10, 10, 0.88);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     border: 1px solid var(--border-subtle);
@@ -672,6 +771,93 @@
 
 .terminal-chart-pane {
   background-color: transparent !important;
+}
+
+/* TradingView Favorite Drawings Bar & Sidebar Star Integration */
+.klinecharts-pro-drawing-bar {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  overflow: visible !important;
+}
+
+.klinecharts-pro-drawing-bar .item {
+  margin-top: 5px !important;
+}
+
+.klinecharts-pro-drawing-bar .split-line {
+  margin-top: 5px !important;
+}
+
+.klinecharts-pro-drawing-bar .tv-sidebar-star-wrapper {
+  margin-top: auto;
+  width: 100%;
+  padding-bottom: 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.klinecharts-pro-drawing-bar .tv-sidebar-star-btn {
+  width: 32px !important;
+  height: 32px !important;
+  margin-top: 0 !important;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--klinecharts-pro-text-second-color);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.klinecharts-pro-drawing-bar .tv-sidebar-star-btn:hover {
+  background-color: var(--klinecharts-pro-hover-background-color);
+  color: #f59e0b !important;
+}
+
+.klinecharts-pro-drawing-bar .tv-sidebar-star-btn.is-active {
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #f59e0b !important;
+}
+
+.klinecharts-pro-drawing-bar .item .list li.tv-drawing-menu-li {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 14px !important;
+  padding-right: 10px !important;
+}
+
+.klinecharts-pro-drawing-bar .item .list li.tv-drawing-menu-li .tv-menu-star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  color: var(--klinecharts-pro-text-second-color);
+  opacity: 0.45;
+  cursor: pointer;
+  margin-left: auto;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.klinecharts-pro-drawing-bar .item .list li.tv-drawing-menu-li:hover .tv-menu-star-btn {
+  opacity: 0.9;
+}
+
+.klinecharts-pro-drawing-bar .item .list li.tv-drawing-menu-li .tv-menu-star-btn:hover {
+  opacity: 1;
+  color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+.klinecharts-pro-drawing-bar .item .list li.tv-drawing-menu-li .tv-menu-star-btn.is-favorited {
+  opacity: 1;
+  color: #f59e0b;
 }
 
 
