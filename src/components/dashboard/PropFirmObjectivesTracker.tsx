@@ -186,15 +186,21 @@ export const PropFirmObjectivesTracker: React.FC<PropFirmObjectivesTrackerProps>
           {/* Card 2: Trading Days */}
           <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
             {renderCircleProgress(
-              (metrics.qualifyingDaysCount / metrics.minTradingDays) * 100,
-              `${metrics.qualifyingDaysCount}/${metrics.minTradingDays}`,
+              metrics.minTradingDays > 0
+                ? (metrics.qualifyingDaysCount / metrics.minTradingDays) * 100
+                : 100,
+              metrics.minTradingDays > 0
+                ? `${metrics.qualifyingDaysCount}/${metrics.minTradingDays}`
+                : `${metrics.qualifyingDaysCount}`,
               'days',
               '#10b981',
               metrics.isTradingDaysAchieved ? 'text-emerald-400' : 'text-foreground'
             )}
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-bold text-muted">Trading days</span>
+                <span className="text-xs font-bold text-muted">
+                  {metrics.rule.dayCountMode === 'profitable' ? 'Profitable days' : 'Trading days'}
+                </span>
                 <span
                   className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                     metrics.isTradingDaysAchieved
@@ -206,14 +212,18 @@ export const PropFirmObjectivesTracker: React.FC<PropFirmObjectivesTrackerProps>
                 </span>
               </div>
               <div className="text-sm font-black text-foreground truncate font-mono">
-                {metrics.isTradingDaysAchieved ? (
+                {metrics.minTradingDays === 0 ? (
+                  <span className="text-emerald-400">No Minimum</span>
+                ) : metrics.isTradingDaysAchieved ? (
                   <span className="text-emerald-400">Complete</span>
                 ) : (
                   <span>{metrics.minTradingDays - metrics.qualifyingDaysCount} Days Left</span>
                 )}
               </div>
               <div className="text-[11px] text-muted truncate">
-                Minimum {metrics.minTradingDays} trading days
+                {metrics.minTradingDays > 0
+                  ? `Min ${metrics.minTradingDays}d (${metrics.rule.dayCountMode === 'profitable' ? '≥ +' : '≥ '}${metrics.rule.minDailyPnlPercentForDayCount}%)`
+                  : 'Rapid payout model'}
               </div>
             </div>
           </div>
@@ -325,36 +335,70 @@ export const PropFirmObjectivesTracker: React.FC<PropFirmObjectivesTrackerProps>
             </div>
           </div>
 
-          {/* Card 5: Sub-1-min Trades / Consistency Cap */}
-          <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
-            {renderCircleProgress(
-              (metrics.sub1MinTradesPercent / 10) * 100,
-              `${metrics.sub1MinTradesPercent}%`,
-              'of 10%',
-              metrics.isSub1MinCompliant ? '#10b981' : '#f43f5e',
-              metrics.isSub1MinCompliant ? 'text-emerald-400' : 'text-rose-400'
-            )}
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-bold text-muted">Sub-1-min trades</span>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    metrics.isSub1MinCompliant
-                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                  }`}
-                >
-                  {metrics.isSub1MinCompliant ? 'Compliant' : 'Over limit'}
-                </span>
-              </div>
-              <div className="text-sm font-black text-foreground truncate font-mono">
-                {metrics.isSub1MinCompliant ? 'Within cap' : 'Over limit'}
-              </div>
-              <div className="text-[11px] text-muted truncate">
-                {metrics.sub1MinTradesPercent}% of trades · max 10%
+          {/* Card 5: FundedFirm Consistency Cap OR Sub-1-min Trades */}
+          {metrics.firmName === 'Funded Firm' ? (
+            <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
+              {renderCircleProgress(
+                metrics.consistencyLimitPercent
+                  ? (metrics.singleTradeConsistencyPercent / metrics.consistencyLimitPercent) * 100
+                  : 0,
+                `${metrics.singleTradeConsistencyPercent}%`,
+                `cap ${metrics.consistencyLimitPercent ?? 80}%`,
+                metrics.isConsistencyCompliant ? '#10b981' : '#f43f5e',
+                metrics.isConsistencyCompliant ? 'text-emerald-400' : 'text-rose-400'
+              )}
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-muted">Consistency Rule</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      metrics.isConsistencyCompliant
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                    }`}
+                  >
+                    {metrics.isConsistencyCompliant ? 'Compliant' : 'Over limit'}
+                  </span>
+                </div>
+                <div className="text-sm font-black text-foreground truncate font-mono">
+                  {metrics.singleTradeConsistencyPercent}% peak share
+                </div>
+                <div className="text-[11px] text-muted truncate">
+                  Max {metrics.consistencyLimitPercent ?? 80}% · Risk cap {metrics.rule.maxRiskPerTradePercent ?? 1}%
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
+              {renderCircleProgress(
+                (metrics.sub1MinTradesPercent / 10) * 100,
+                `${metrics.sub1MinTradesPercent}%`,
+                'of 10%',
+                metrics.isSub1MinCompliant ? '#10b981' : '#f43f5e',
+                metrics.isSub1MinCompliant ? 'text-emerald-400' : 'text-rose-400'
+              )}
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-xs font-bold text-muted">Sub-1-min trades</span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      metrics.isSub1MinCompliant
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                    }`}
+                  >
+                    {metrics.isSub1MinCompliant ? 'Compliant' : 'Over limit'}
+                  </span>
+                </div>
+                <div className="text-sm font-black text-foreground truncate font-mono">
+                  {metrics.isSub1MinCompliant ? 'Within cap' : 'Over limit'}
+                </div>
+                <div className="text-[11px] text-muted truncate">
+                  {metrics.sub1MinTradesPercent}% of trades · max 10%
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

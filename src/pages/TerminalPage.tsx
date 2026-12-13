@@ -1,1696 +1,1497 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { KLineChartPro, SymbolInfo, Period } from '@simahfud/klinecharts-pro';
-import '@simahfud/klinecharts-pro/dist/klinecharts-pro.css';
-import { binanceDatafeed } from '../lib/binanceDatafeed';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { createChart, CandlestickSeries, ColorType, IChartApi, ISeriesApi, UTCTimestamp } from 'lightweight-charts';
 import { useTheme } from '../context/ThemeContext';
+import { useTrading } from '../context/TradingContext';
+import { formatCurrency } from '../lib/calculations';
 import {
-  ensureTerminalPositionOverlaysRegistered,
-  registerActiveChartWidget,
-  unregisterActiveChartWidget
-} from '../lib/terminalOverlays';
-import { DrawingHistoryController } from '../lib/terminalUndoRedo';
-import { attachDrawingBarFavorites } from '../lib/favoriteDrawings';
-import { FavoriteDrawingsBar } from '../components/terminal/FavoriteDrawingsBar';
+  calculatePropStageMetrics,
+  evaluateTradeNewsAndHoldCompliance
+} from '../lib/propFirmRules';
 import {
-  LayoutGrid,
+  Mt5ConnectionConfig,
+  Mt5AccountTelemetry,
+  Mt5TickQuote,
+  Mt5OpenPosition,
+  Mt5PendingOrder,
+  Mt5ClosedDealRecord,
+  Mt5CandleBar,
+  Mt5TransportMode,
+  MT5_SERVER_PRESETS,
+  loadSavedMt5Config,
+  saveMt5Config,
+  connectMt5Session,
+  fetchMt5Snapshot,
+  fetchMt5Candles,
+  placeMt5Order,
+  modifyMt5Position,
+  closeMt5Position,
+  cancelMt5Order,
+  mapMt5ClosedDealToTrade
+} from '../lib/mt5TerminalService';
+import { Modal } from '../components/ui/Modal';
+import { Button } from '../components/ui/Button';
+import {
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  PlugZap,
+  ShieldAlert,
+  ShieldCheck,
+  CandlestickChart,
   X,
+  Pencil,
+  CheckCircle2,
+  AlertTriangle,
+  ExternalLink,
+  Search,
+  Copy,
   Check,
-  Palette,
-  Sun,
-  Moon,
-  Sliders,
-  RotateCcw,
-  Sparkles,
-  TrendingUp,
-  Eye
+  Terminal as TerminalIcon,
+  Server
 } from 'lucide-react';
 
-// Ensure Long/Short Position overlays override built-in ones with click-to-show values
-ensureTerminalPositionOverlaysRegistered();
+const DEFAULT_WATCHLIST = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD', 'US30', 'NAS100', 'ETHUSD'];
+const MT5_TIMEFRAMES = ['M1', 'M5', 'M15', 'H1', 'H4', 'D1'] as const;
 
-const STORAGE_KEY = 'traderzone_terminal_saved_state';
-const CANDLE_STYLES_KEY = 'traderzone_chart_candle_styles';
-
-export type LayoutMode = '1x1' | '1x2' | '2x1' | '1+2' | '2x2';
-
-export interface ChartCandleStyles {
-  upColor: string;
-  downColor: string;
-  upBorderColor: string;
-  downBorderColor: string;
-  upWickColor: string;
-  downWickColor: string;
-  priceAxisType: 'normal' | 'percentage' | 'log';
-  candleType: 'candle_solid' | 'candle_stroke' | 'ohlc' | 'area';
-  showLastPrice: boolean;
-  showHighLow: boolean;
+interface ExecutionLogEntry {
+  id: string;
+  time: string;
+  level: 'info' | 'success' | 'warn' | 'error';
+  message: string;
 }
 
-export const DEFAULT_CANDLE_STYLES: ChartCandleStyles = {
-  upColor: '#089981',
-  downColor: '#f23645',
-  upBorderColor: '#089981',
-  downBorderColor: '#f23645',
-  upWickColor: '#089981',
-  downWickColor: '#f23645',
-  priceAxisType: 'normal',
-  candleType: 'candle_solid',
-  showLastPrice: true,
-  showHighLow: false
-};
-
-export const COLOR_PRESETS = [
-  {
-    name: 'TradingView Classic',
-    up: '#089981',
-    down: '#f23645'
-  },
-  {
-    name: 'Emerald & Crimson',
-    up: '#10b981',
-    down: '#ef4444'
-  },
-  {
-    name: 'Cyberpunk Neon',
-    up: '#00f0ff',
-    down: '#ff007a'
-  },
-  {
-    name: 'Mint & Coral',
-    up: '#26a69a',
-    down: '#f43f5e'
-  },
-  {
-    name: 'Monochrome Slate',
-    up: '#cbd5e1',
-    down: '#475569'
-  }
-];
-
-export const getStoredCandleStyles = (): ChartCandleStyles => {
-  try {
-    const raw = localStorage.getItem(CANDLE_STYLES_KEY);
-    if (raw) {
-      return { ...DEFAULT_CANDLE_STYLES, ...JSON.parse(raw) };
-    }
-  } catch (_) {}
-  return DEFAULT_CANDLE_STYLES;
-};
-
-export const applyCandleStylesToChart = (chart: KLineChartPro, styles: ChartCandleStyles, isDark: boolean = true) => {
-  try {
-    chart.setStyles({
-      grid: {
-        horizontal: {
-          color: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.06)'
-        },
-        vertical: {
-          color: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.06)'
-        }
-      },
-      xAxis: {
-        axisLine: {
-          color: isDark ? '#2a2e39' : '#e0e3eb'
-        },
-        tickText: {
-          color: isDark ? '#cbd5e1' : '#0f172a',
-          size: 12
-        },
-        tickLine: {
-          color: isDark ? '#2a2e39' : '#e0e3eb'
-        }
-      },
-      yAxis: {
-        type: styles.priceAxisType as any,
-        axisLine: {
-          color: isDark ? '#2a2e39' : '#e0e3eb'
-        },
-        tickText: {
-          color: isDark ? '#cbd5e1' : '#0f172a',
-          size: 12
-        },
-        tickLine: {
-          color: isDark ? '#2a2e39' : '#e0e3eb'
-        }
-      },
-      separator: {
-        color: isDark ? '#2a2e39' : '#e0e3eb'
-      },
-      crosshair: {
-        horizontal: {
-          line: {
-            color: isDark ? '#787b86' : '#9598a1'
-          },
-          text: {
-            color: '#ffffff',
-            borderColor: isDark ? '#363a45' : '#131722',
-            backgroundColor: isDark ? '#363a45' : '#131722'
-          }
-        },
-        vertical: {
-          line: {
-            color: isDark ? '#787b86' : '#9598a1'
-          },
-          text: {
-            color: '#ffffff',
-            borderColor: isDark ? '#363a45' : '#131722',
-            backgroundColor: isDark ? '#363a45' : '#131722'
-          }
-        }
-      },
-      candle: {
-        type: styles.candleType as any,
-        bar: {
-          upColor: styles.upColor,
-          downColor: styles.downColor,
-          noChangeColor: '#888888',
-          upBorderColor: styles.upBorderColor,
-          downBorderColor: styles.downBorderColor,
-          noChangeBorderColor: '#888888',
-          upWickColor: styles.upWickColor,
-          downWickColor: styles.downWickColor,
-          noChangeWickColor: '#888888',
-        },
-        area: {
-          lineColor: styles.upColor,
-          backgroundColor: [
-            { offset: 0, color: styles.upColor.startsWith('#') ? `${styles.upColor}33` : 'rgba(8, 153, 129, 0.2)' },
-            { offset: 1, color: 'transparent' }
-          ]
-        },
-        priceMark: {
-          last: {
-            show: styles.showLastPrice,
-            upColor: styles.upColor,
-            downColor: styles.downColor,
-            noChangeColor: '#888888',
-          },
-          high: {
-            show: styles.showHighLow,
-            color: isDark ? '#d1d4dc' : '#131722'
-          },
-          low: {
-            show: styles.showHighLow,
-            color: isDark ? '#d1d4dc' : '#131722'
-          }
-        },
-        tooltip: {
-          text: {
-            color: isDark ? '#e2e8f0' : '#0f172a',
-            size: 12
-          }
-        }
-      },
-      indicator: {
-        tooltip: {
-          text: {
-            color: isDark ? '#e2e8f0' : '#0f172a',
-            size: 12
-          }
-        }
-      },
-      overlay: {
-        text: {
-          color: '#ffffff',
-          backgroundColor: isDark ? 'rgba(30, 34, 45, 0.9)' : 'rgba(15, 23, 42, 0.9)',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)',
-          borderRadius: 4,
-          paddingLeft: 6,
-          paddingRight: 6,
-          paddingTop: 3,
-          paddingBottom: 3
-        }
+// Public market candle fallback when user has not connected MT5 yet (for previewing terminal chart)
+async function fetchPreviewCandles(symbol: string, timeframe: string): Promise<Mt5CandleBar[]> {
+  const tfMap: Record<string, string> = { M1: '1m', M5: '5m', M15: '15m', H1: '1h', H4: '4h', D1: '1d' };
+  const binancePairMap: Record<string, string> = {
+    XAUUSD: 'PAXGUSDT',
+    BTCUSD: 'BTCUSDT',
+    ETHUSD: 'ETHUSDT',
+    EURUSD: 'EURUSDT'
+  };
+  const binanceSym = binancePairMap[symbol.toUpperCase()];
+  if (binanceSym) {
+    try {
+      const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${binanceSym}&interval=${tfMap[timeframe] || '15m'}&limit=180`);
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length > 0) {
+        return rows.map((r: any) => ({
+          time: Math.floor(Number(r[0]) / 1000),
+          open: Number(r[1]),
+          high: Number(r[2]),
+          low: Number(r[3]),
+          close: Number(r[4]),
+          volume: Number(r[5])
+        }));
       }
-    });
-  } catch (err) {
-    console.warn('[TerminalPage] Failed to apply styles to chart:', err);
+    } catch {
+      // Fall through to deterministic base candles
+    }
   }
-};
 
-const DEFAULT_PERIODS: Period[] = [
-  { multiplier: 1, timespan: 'minute', text: '1m' },
-  { multiplier: 5, timespan: 'minute', text: '5m' },
-  { multiplier: 15, timespan: 'minute', text: '15m' },
-  { multiplier: 1, timespan: 'hour', text: '1h' },
-  { multiplier: 4, timespan: 'hour', text: '4h' },
-  { multiplier: 1, timespan: 'day', text: '1D' },
-  { multiplier: 1, timespan: 'week', text: '1W' }
-];
-
-const PRESET_SYMBOLS: Record<string, SymbolInfo> = {
-  BTCUSDT: {
-    ticker: 'BTCUSDT',
-    name: 'BTC/USDT',
-    shortName: 'BTC',
-    pricePrecision: 2,
-    volumePrecision: 4,
-    exchange: 'Binance',
-    market: 'crypto',
-    priceCurrency: 'USDT',
-    type: 'crypto'
-  },
-  ETHUSDT: {
-    ticker: 'ETHUSDT',
-    name: 'ETH/USDT',
-    shortName: 'ETH',
-    pricePrecision: 2,
-    volumePrecision: 4,
-    exchange: 'Binance',
-    market: 'crypto',
-    priceCurrency: 'USDT',
-    type: 'crypto'
-  },
-  SOLUSDT: {
-    ticker: 'SOLUSDT',
-    name: 'SOL/USDT',
-    shortName: 'SOL',
-    pricePrecision: 2,
-    volumePrecision: 3,
-    exchange: 'Binance',
-    market: 'crypto',
-    priceCurrency: 'USDT',
-    type: 'crypto'
-  },
-  BNBUSDT: {
-    ticker: 'BNBUSDT',
-    name: 'BNB/USDT',
-    shortName: 'BNB',
-    pricePrecision: 2,
-    volumePrecision: 3,
-    exchange: 'Binance',
-    market: 'crypto',
-    priceCurrency: 'USDT',
-    type: 'crypto'
+  // Deterministic preview candles for FX / Indices when offline or non-Binance symbol
+  const basePriceMap: Record<string, number> = {
+    EURUSD: 1.0845,
+    GBPUSD: 1.267,
+    USDJPY: 152.4,
+    XAUUSD: 2685.0,
+    US30: 43820,
+    NAS100: 21150,
+    BTCUSD: 96500,
+    ETHUSD: 3420
+  };
+  const stepSec = timeframe === 'M1' ? 60 : timeframe === 'M5' ? 300 : timeframe === 'M15' ? 900 : timeframe === 'H1' ? 3600 : timeframe === 'H4' ? 14400 : 86400;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const alignedNow = nowSec - (nowSec % stepSec);
+  const base = basePriceMap[symbol.toUpperCase()] || 1.1;
+  const pipScale = base > 1000 ? base * 0.0018 : base > 100 ? 0.25 : 0.0012;
+  let prevClose = base;
+  const bars: Mt5CandleBar[] = [];
+  for (let i = 150; i >= 0; i--) {
+    const t = alignedNow - i * stepSec;
+    const wave = Math.sin(i * 0.43) * 0.6 + Math.cos(i * 0.19) * 0.4;
+    const open = prevClose;
+    const close = Number((open + wave * pipScale).toFixed(base > 100 ? 2 : 5));
+    const high = Number((Math.max(open, close) + pipScale * 0.65).toFixed(base > 100 ? 2 : 5));
+    const low = Number((Math.min(open, close) - pipScale * 0.65).toFixed(base > 100 ? 2 : 5));
+    bars.push({ time: t, open, high, low, close });
+    prevClose = close;
   }
-};
-
-interface SingleChartProps {
-  paneId: string;
-  initialSymbol: SymbolInfo;
-  initialPeriod: Period;
-  theme: 'dark' | 'light';
-  candleStyles: ChartCandleStyles;
-  onLayoutClick: () => void;
-  onOpenSettings: () => void;
-  onSaveState?: (symbol: SymbolInfo, period: Period) => void;
-  chartRefCallback?: (chart: KLineChartPro | null) => void;
-  onRegisterHistory?: (paneId: string, controller: DrawingHistoryController | null) => void;
-  onFocusPane?: (paneId: string) => void;
+  return bars;
 }
-
-const SingleChartPane: React.FC<SingleChartProps> = ({
-  paneId,
-  initialSymbol,
-  initialPeriod,
-  theme,
-  candleStyles,
-  onLayoutClick,
-  onOpenSettings,
-  onSaveState,
-  chartRefCallback,
-  onRegisterHistory,
-  onFocusPane
-}) => {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const chartInstanceRef = useRef<KLineChartPro | null>(null);
-  const historyControllerRef = useRef<DrawingHistoryController | null>(null);
-
-  useEffect(() => {
-    if (!containerRef.current) return;
-
-    let resizeObserver: ResizeObserver | null = null;
-    let detachBarFavorites: (() => void) | null = null;
-    let mountedWidget: any = null;
-    let chart: KLineChartPro | null = null;
-
-    try {
-      ensureTerminalPositionOverlaysRegistered();
-
-      chart = new KLineChartPro({
-        container: containerRef.current,
-        theme: theme,
-        locale: 'en-US',
-        timezone: 'Asia/Kolkata', // Set UTC+5:30 Kolkata as default
-        symbol: initialSymbol,
-        period: initialPeriod,
-        periods: DEFAULT_PERIODS,
-        datafeed: binanceDatafeed,
-        chartType: candleStyles.candleType,
-        mainIndicators: [],
-        subIndicators: [],
-        persistence: {
-          enabled: true
-        },
-        drawingBarVisible: true,
-        watermark: '',
-        onLayoutClick: () => {
-          onLayoutClick();
-        },
-        onSettingClick: () => {
-          onOpenSettings();
-        },
-        onSettingsChange: () => {
-          if (chart && onSaveState) {
-            onSaveState(chart.getSymbol(), chart.getPeriod());
-          }
-        }
-      });
-
-      chartInstanceRef.current = chart;
-      if (chartRefCallback) {
-        chartRefCallback(chart);
-      }
-
-      // Apply initial custom candle styles
-      applyCandleStylesToChart(chart, candleStyles, theme === 'dark');
-
-      mountedWidget = chart.getWidget?.();
-      if (mountedWidget) {
-        registerActiveChartWidget(mountedWidget);
-        const controller = new DrawingHistoryController(chart, mountedWidget);
-        historyControllerRef.current = controller;
-        onRegisterHistory?.(paneId, controller);
-      }
-
-      detachBarFavorites = attachDrawingBarFavorites(containerRef.current);
-
-      const triggerResize = () => {
-        try {
-          const widget = chart?.getWidget?.();
-          if (widget) {
-            widget.resize();
-          }
-          window.dispatchEvent(new Event('resize'));
-        } catch (_) {}
-      };
-
-      // Lifecycle resize triggers
-      requestAnimationFrame(() => triggerResize());
-      setTimeout(triggerResize, 60);
-      setTimeout(triggerResize, 180);
-      setTimeout(triggerResize, 450);
-      setTimeout(triggerResize, 900);
-
-      if (chart.ready) {
-        chart.ready().then(() => {
-          if (chart) applyCandleStylesToChart(chart, candleStyles, theme === 'dark');
-          historyControllerRef.current?.syncBaselineForCurrentSymbol();
-          setTimeout(triggerResize, 100);
-          setTimeout(triggerResize, 350);
-        });
-      }
-
-      resizeObserver = new ResizeObserver(() => {
-        triggerResize();
-      });
-      resizeObserver.observe(containerRef.current);
-    } catch (err) {
-      console.error(`[TerminalPage] Error initializing chart ${paneId}:`, err);
-    }
-
-    // Attach Price Scale Wheel Zoom & Reset Double Click Handler
-    const containerEl = containerRef.current;
-    const handleWheel = (e: WheelEvent) => {
-      if (!containerEl || !chartInstanceRef.current) return;
-      const rect = containerEl.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      // If cursor is on the price axis area (rightmost 75px)
-      if (mouseX >= rect.width - 75) {
-        e.preventDefault();
-        e.stopPropagation();
-        try {
-          const widget = chartInstanceRef.current.getWidget?.();
-          const candlePane = widget?.getDrawPaneById?.('candle_pane');
-          const yAxis = candlePane?.getAxisComponent?.();
-          if (yAxis) {
-            const range = yAxis.getRange();
-            if (range && range.range > 0) {
-              // Normalize deltaMode (0: pixels, 1: lines, 2: pages)
-              let deltaY = e.deltaY;
-              if (e.deltaMode === 1) deltaY *= 18;
-              else if (e.deltaMode === 2) deltaY *= 100;
-
-              // Smooth exponential damping:
-              // Clamped to [-50, 50] to eliminate trackpad fling jumps while keeping mouse clicks natural.
-              // Math.exp(deltaY * 0.0015): trackpad micro-glides give ~0.3% zoom, mouse notches give ~7.8% zoom.
-              const clampedDelta = Math.max(-50, Math.min(50, deltaY));
-              const factor = Math.exp(clampedDelta * 0.0015);
-
-              const mid = (range.from + range.to) / 2;
-              const newHalf = (range.range * factor) / 2;
-
-              // Prevent collapse or runaway values
-              if (newHalf <= 0.0000001 || !isFinite(newHalf)) return;
-
-              const newFrom = mid - newHalf;
-              const newTo = mid + newHalf;
-              yAxis.setRange({
-                from: newFrom,
-                to: newTo,
-                range: newHalf * 2,
-                realFrom: yAxis.convertToRealValue(newFrom),
-                realTo: yAxis.convertToRealValue(newTo),
-                realRange: yAxis.convertToRealValue(newTo) - yAxis.convertToRealValue(newFrom)
-              });
-              widget.adjustPaneViewport(false, true, true, true);
-            }
-          }
-        } catch (_) {}
-      }
-    };
-
-    const handleDblClick = (e: MouseEvent) => {
-      if (!containerEl || !chartInstanceRef.current) return;
-      const rect = containerEl.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      if (mouseX >= rect.width - 75) {
-        try {
-          const widget = chartInstanceRef.current.getWidget?.();
-          const candlePane = widget?.getDrawPaneById?.('candle_pane');
-          const yAxis = candlePane?.getAxisComponent?.();
-          if (yAxis) {
-            yAxis.setAutoCalcTickFlag(true);
-            widget.adjustPaneViewport(false, true, true, true);
-          }
-        } catch (_) {}
-      }
-    };
-
-    containerEl.addEventListener('wheel', handleWheel, { passive: false });
-    containerEl.addEventListener('dblclick', handleDblClick);
-
-    // Track cursor hover and coordinates for TradingView shortcuts (Alt/Option + H, V, T, F, P, J, R, C)
-    let isHovered = false;
-    let mousePos: { x: number; y: number } | null = null;
-    let lastCrosshair: any = null;
-
-    const handleMouseEnter = () => {
-      isHovered = true;
-      onFocusPane?.(paneId);
-    };
-    const handleMouseLeave = () => { isHovered = false; };
-    const handleMouseDown = () => {
-      onFocusPane?.(paneId);
-    };
-    const handleMouseMove = (e: MouseEvent) => {
-      const rect = containerEl.getBoundingClientRect();
-      mousePos = {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-      };
-    };
-
-    containerEl.addEventListener('mouseenter', handleMouseEnter);
-    containerEl.addEventListener('mouseleave', handleMouseLeave);
-    containerEl.addEventListener('mousedown', handleMouseDown);
-    containerEl.addEventListener('mousemove', handleMouseMove);
-
-    try {
-      const widget = chart?.getWidget?.();
-      if (widget) {
-        widget.subscribeAction?.('onCrosshairChange', (p: any) => {
-          if (p) lastCrosshair = p;
-        });
-      }
-    } catch (_) {}
-
-    const syncDrawings = () => {
-      historyControllerRef.current?.commitSnapshot();
-      try {
-        chartInstanceRef.current?.syncDrawings?.();
-      } catch (_) {}
-    };
-
-    const getDrawingDefaults = () => ({
-      groupId: 'drawing_tools',
-      ...(historyControllerRef.current?.getDefaultCallbacks() ?? {})
-    });
-
-    const handleChartShortcuts = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
-        return;
-      }
-
-      // Check if cursor is over this pane or if this is the active single chart
-      if (!isHovered && paneId !== 'main-1') return;
-
-      const widget = chartInstanceRef.current?.getWidget?.();
-      if (!widget) return;
-
-      // Handle Option key (Mac) or Alt key (Windows/Linux)
-      if (e.altKey) {
-        // 1. Opt + H: Horizontal Line at cursor
-        if (e.code === 'KeyH') {
-          e.preventDefault();
-          e.stopPropagation();
-          let price: number | null = null;
-          if (mousePos) {
-            try {
-              const candlePane = widget.getDrawPaneById?.('candle_pane');
-              const yAxis = candlePane?.getAxisComponent?.();
-              price = yAxis?.convertFromPixel(mousePos.y);
-            } catch (_) {}
-          }
-          if (price == null && lastCrosshair?.kLineData) {
-            price = lastCrosshair.kLineData.close;
-          }
-          if (price == null) {
-            try {
-              const dataList = widget.getDataList?.();
-              if (dataList && dataList.length > 0) {
-                price = dataList[dataList.length - 1].close;
-              }
-            } catch (_) {}
-          }
-          if (price != null) {
-            widget.createOverlay({
-              ...getDrawingDefaults(),
-              name: 'horizontalStraightLine',
-              points: [{ value: price }]
-            });
-            syncDrawings();
-          }
-          return;
-        }
-
-        // 2. Opt + V: Vertical Line at cursor
-        if (e.code === 'KeyV') {
-          e.preventDefault();
-          e.stopPropagation();
-          let timestamp: number | null = null;
-          if (mousePos) {
-            try {
-              const timeScaleStore = widget._chartStore?.getTimeScaleStore?.();
-              const dataIndex = timeScaleStore?.coordinateToDataIndex?.(mousePos.x);
-              if (dataIndex !== undefined) {
-                timestamp = timeScaleStore?.dataIndexToTimestamp?.(dataIndex);
-              }
-            } catch (_) {}
-          }
-          if (timestamp == null && lastCrosshair?.kLineData) {
-            timestamp = lastCrosshair.kLineData.timestamp;
-          }
-          if (timestamp == null) {
-            try {
-              const dataList = widget.getDataList?.();
-              if (dataList && dataList.length > 0) {
-                timestamp = dataList[dataList.length - 1].timestamp;
-              }
-            } catch (_) {}
-          }
-          if (timestamp != null) {
-            widget.createOverlay({
-              ...getDrawingDefaults(),
-              name: 'verticalStraightLine',
-              points: [{ timestamp }]
-            });
-            syncDrawings();
-          }
-          return;
-        }
-
-        // 3. Opt + T: Trend Line
-        if (e.code === 'KeyT') {
-          e.preventDefault();
-          e.stopPropagation();
-          widget.createOverlay({ ...getDrawingDefaults(), name: 'segment' });
-          return;
-        }
-
-        // 4. Opt + F: Fibonacci Retracement
-        if (e.code === 'KeyF') {
-          e.preventDefault();
-          e.stopPropagation();
-          widget.createOverlay({ ...getDrawingDefaults(), name: 'fibonacciLine' });
-          return;
-        }
-
-        // 5. Opt + P: Parallel Channel
-        if (e.code === 'KeyP') {
-          e.preventDefault();
-          e.stopPropagation();
-          widget.createOverlay({ ...getDrawingDefaults(), name: 'parallelStraightLine' });
-          return;
-        }
-
-        // 6. Opt + J: Crosshair Line
-        if (e.code === 'KeyJ') {
-          e.preventDefault();
-          e.stopPropagation();
-          let price: number | null = null;
-          let timestamp: number | null = null;
-          if (mousePos) {
-            try {
-              const candlePane = widget.getDrawPaneById?.('candle_pane');
-              const yAxis = candlePane?.getAxisComponent?.();
-              price = yAxis?.convertFromPixel(mousePos.y);
-              const timeScaleStore = widget._chartStore?.getTimeScaleStore?.();
-              const dataIndex = timeScaleStore?.coordinateToDataIndex?.(mousePos.x);
-              if (dataIndex !== undefined) {
-                timestamp = timeScaleStore?.dataIndexToTimestamp?.(dataIndex);
-              }
-            } catch (_) {}
-          }
-          if (price != null) {
-            widget.createOverlay({ ...getDrawingDefaults(), name: 'horizontalStraightLine', points: [{ value: price }] });
-          }
-          if (timestamp != null) {
-            widget.createOverlay({ ...getDrawingDefaults(), name: 'verticalStraightLine', points: [{ timestamp }] });
-          }
-          syncDrawings();
-          return;
-        }
-
-        // 7. Opt + R: Reset Scale
-        if (e.code === 'KeyR') {
-          e.preventDefault();
-          e.stopPropagation();
-          try {
-            const candlePane = widget.getDrawPaneById?.('candle_pane');
-            candlePane?.getAxisComponent()?.setAutoCalcTickFlag(true);
-            widget._chartStore?.getTimeScaleStore()?.resetOffsetRightDistance();
-            widget.adjustPaneViewport(false, true, true, true);
-          } catch (_) {}
-          return;
-        }
-
-        // 8. Opt + C: Clear All Drawings
-        if (e.code === 'KeyC') {
-          e.preventDefault();
-          e.stopPropagation();
-          widget.removeOverlay();
-          syncDrawings();
-          return;
-        }
-      }
-    };
-    window.addEventListener('keydown', handleChartShortcuts, true);
-
-    // Capture-phase interceptor for toolbar Setting button to open custom Candle & Theme settings
-    const handleCaptureClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      const btn = target.closest('li') || target.closest('button') || target.closest('div');
-      if (btn) {
-        const text = (btn.textContent || '').trim();
-        if ((text === 'Setting' || text.startsWith('Setting') || text === '设置') && !text.includes('Chart Type')) {
-          e.preventDefault();
-          e.stopPropagation();
-          e.stopImmediatePropagation();
-          onOpenSettings();
-        }
-      }
-    };
-    containerEl.addEventListener('click', handleCaptureClick, true);
-
-    // Periodic state save for symbol and timeframe changes
-    const stateInterval = setInterval(() => {
-      if (chart && onSaveState) {
-        try {
-          const curSym = chart.getSymbol();
-          const curPer = chart.getPeriod();
-          if (curSym && curSym.ticker && curPer) {
-            onSaveState(curSym, curPer);
-          }
-        } catch (_) {}
-      }
-    }, 2500);
-
-    return () => {
-      clearInterval(stateInterval);
-      if (resizeObserver) resizeObserver.disconnect();
-      detachBarFavorites?.();
-      window.removeEventListener('keydown', handleChartShortcuts, true);
-      if (containerEl) {
-        containerEl.removeEventListener('wheel', handleWheel);
-        containerEl.removeEventListener('dblclick', handleDblClick);
-        containerEl.removeEventListener('click', handleCaptureClick, true);
-        containerEl.removeEventListener('mouseenter', handleMouseEnter);
-        containerEl.removeEventListener('mouseleave', handleMouseLeave);
-        containerEl.removeEventListener('mousedown', handleMouseDown);
-        containerEl.removeEventListener('mousemove', handleMouseMove);
-      }
-      if (historyControllerRef.current) {
-        historyControllerRef.current.destroy();
-        historyControllerRef.current = null;
-      }
-      onRegisterHistory?.(paneId, null);
-      if (mountedWidget) {
-        unregisterActiveChartWidget(mountedWidget);
-      }
-      if (chartInstanceRef.current) {
-        try {
-          chartInstanceRef.current.destroy?.();
-        } catch (_) {}
-        chartInstanceRef.current = null;
-      }
-      if (chartRefCallback) {
-        chartRefCallback(null);
-      }
-    };
-  }, [paneId]);
-
-  // Sync theme changes dynamically
-  useEffect(() => {
-    if (chartInstanceRef.current) {
-      try {
-        chartInstanceRef.current.setTheme(theme);
-        applyCandleStylesToChart(chartInstanceRef.current, candleStyles, theme === 'dark');
-      } catch (_) {}
-    }
-  }, [theme]);
-
-  // Sync candleStyles changes dynamically
-  useEffect(() => {
-    if (chartInstanceRef.current) {
-      applyCandleStylesToChart(chartInstanceRef.current, candleStyles, theme === 'dark');
-    }
-  }, [candleStyles]);
-
-  return (
-    <div
-      ref={containerRef}
-      id={`klinecharts-pro-container-${paneId}`}
-      className="terminal-chart-pane w-full h-full relative"
-      style={{
-        width: '100%',
-        height: '100%',
-        display: 'flex',
-        flexDirection: 'column',
-        flex: '1 1 0%',
-        minHeight: 0,
-        backgroundColor: theme === 'dark' ? '#151517' : '#ffffff'
-      }}
-    />
-  );
-};
 
 export const TerminalPage: React.FC = () => {
-  const { theme, setTheme } = useTheme();
+  const { theme } = useTheme();
+  const navigate = useNavigate();
+  const { accounts, activeAccountId, setActiveAccountId, trades, importTrades, updateAccount } = useTrading();
 
-  // Restore persisted state or load default
-  const savedState = (() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (_) {}
-    return null;
-  })();
+  const saved = useMemo(() => loadSavedMt5Config(), []);
 
-  const [layout, setLayout] = useState<LayoutMode>(savedState?.layout || '1x1');
-  const [showLayoutModal, setShowLayoutModal] = useState<boolean>(false);
-  const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
+  // Connection Configuration
+  const [connectModalOpen, setConnectModalOpen] = useState(false);
+  const [mode, setMode] = useState<Mt5TransportMode>(saved?.mode || 'local-bridge');
+  const [bridgeUrl, setBridgeUrl] = useState(saved?.bridgeUrl || 'http://127.0.0.1:8765');
+  const [proxyUrl, setProxyUrl] = useState(saved?.proxyUrl || '');
+  const [metaApiToken, setMetaApiToken] = useState(saved?.metaApiToken || '');
+  const [metaApiAccountId, setMetaApiAccountId] = useState(saved?.metaApiAccountId || '');
+  const [broker, setBroker] = useState(saved?.broker || 'Funded Firm');
+  const [server, setServer] = useState(saved?.server || 'FundedFirm-Server');
+  const [login, setLogin] = useState(saved?.login || '');
+  const [password, setPassword] = useState(saved?.password || '');
+  const [linkedAccountId, setLinkedAccountId] = useState(
+    saved?.linkedAccountId || (activeAccountId !== 'all' ? activeAccountId : accounts[0]?.id || '')
+  );
 
-  // Custom Candle & Bar Styling state
-  const [candleStyles, setCandleStyles] = useState<ChartCandleStyles>(getStoredCandleStyles);
-  const [syncBordersWicks, setSyncBordersWicks] = useState<boolean>(true);
+  // Live MT5 Session State
+  const [isConnected, setIsConnected] = useState(false);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [connectError, setConnectError] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<Mt5AccountTelemetry | null>(null);
+  const [quotes, setQuotes] = useState<Mt5TickQuote[]>([]);
+  const [positions, setPositions] = useState<Mt5OpenPosition[]>([]);
+  const [orders, setOrders] = useState<Mt5PendingOrder[]>([]);
+  const [closedDeals, setClosedDeals] = useState<Mt5ClosedDealRecord[]>([]);
+  const [availableSymbols, setAvailableSymbols] = useState<string[]>(DEFAULT_WATCHLIST);
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
+  const [syncedCountSession, setSyncedCountSession] = useState(0);
 
-  // Stored symbol & timeframe for primary chart
-  const primarySymbol: SymbolInfo = savedState?.symbol || PRESET_SYMBOLS.BTCUSDT;
-  const primaryPeriod: Period = savedState?.period || { multiplier: 1, timespan: 'hour', text: '1h' };
-
-  // Track active chart instances, history controllers, and focused pane
-  const activeChartsRef = useRef<Map<string, KLineChartPro>>(new Map());
-  const primaryChartRef = useRef<KLineChartPro | null>(null);
-  const historyControllersRef = useRef<Map<string, DrawingHistoryController>>(new Map());
-  const activePaneIdRef = useRef<string>('main-1');
-  const [activeFavoriteTool, setActiveFavoriteTool] = useState<string | null>(null);
-
-  const registerChart = useCallback((id: string, inst: KLineChartPro | null) => {
-    if (inst) {
-      activeChartsRef.current.set(id, inst);
-      if (id === 'main-1' || id === 'split-h-1' || id === 'split-v-1' || id === 'split-t-1' || id === 'grid-4-1') {
-        primaryChartRef.current = inst;
-        activePaneIdRef.current = id;
-      }
-    } else {
-      activeChartsRef.current.delete(id);
-      if (primaryChartRef.current === inst) {
-        primaryChartRef.current = null;
-      }
+  // Workspace UI state
+  const [selectedSymbol, setSelectedSymbol] = useState('XAUUSD');
+  const [timeframe, setTimeframe] = useState<(typeof MT5_TIMEFRAMES)[number]>('M15');
+  const [symbolFilter, setSymbolFilter] = useState('');
+  const [bottomTab, setBottomTab] = useState<'positions' | 'orders' | 'history' | 'logs' | 'webterminal'>('positions');
+  const [copiedBridgeCmd, setCopiedBridgeCmd] = useState(false);
+  const [logs, setLogs] = useState<ExecutionLogEntry[]>([
+    {
+      id: 'init-1',
+      time: new Date().toLocaleTimeString(),
+      level: 'info',
+      message: 'MT5 Web Terminal ready. Click "Connect MT5 Account" to authenticate and stream live orders into your journal.'
     }
+  ]);
+
+  // Order Ticket state
+  const [orderTab, setOrderTab] = useState<'market' | 'pending'>('market');
+  const [pendingType, setPendingType] = useState<'BUY_LIMIT' | 'SELL_LIMIT' | 'BUY_STOP' | 'SELL_STOP'>('BUY_LIMIT');
+  const [volume, setVolume] = useState('0.10');
+  const [entryPriceInput, setEntryPriceInput] = useState('');
+  const [slInput, setSlInput] = useState('');
+  const [tpInput, setTpInput] = useState('');
+  const [riskPercentPreset, setRiskPercentPreset] = useState('1.0');
+  const [orderComment, setOrderComment] = useState('');
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+
+  // Position SL/TP Edit Modal
+  const [editingPos, setEditingPos] = useState<Mt5OpenPosition | null>(null);
+  const [editSl, setEditSl] = useState('');
+  const [editTp, setEditTp] = useState('');
+
+  // Chart Refs
+  const chartContainerRef = useRef<HTMLDivElement | null>(null);
+  const chartApiRef = useRef<IChartApi | null>(null);
+  const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const priceLinesRef = useRef<any[]>([]);
+  const [chartCandles, setChartCandles] = useState<Mt5CandleBar[]>([]);
+
+  const linkedAccount = useMemo(
+    () => accounts.find(a => a.id === linkedAccountId) || accounts[0],
+    [accounts, linkedAccountId]
+  );
+
+  // Live Prop Firm Rule Guard for linked account
+  const propMetrics = useMemo(() => {
+    if (!linkedAccount || (linkedAccount.type !== 'Prop Firm' && !linkedAccount.propFirmData)) return null;
+    const stage = linkedAccount.propFirmData?.currentStage || 'stage1';
+    return calculatePropStageMetrics(linkedAccount, trades, stage, telemetry?.equity);
+  }, [linkedAccount, trades, telemetry?.equity]);
+
+  const appendLog = useCallback((level: ExecutionLogEntry['level'], message: string) => {
+    setLogs(prev => [
+      { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, time: new Date().toLocaleTimeString(), level, message },
+      ...prev.slice(0, 49)
+    ]);
   }, []);
 
-  const registerHistory = useCallback((paneId: string, controller: DrawingHistoryController | null) => {
-    if (controller) {
-      historyControllersRef.current.set(paneId, controller);
-    } else {
-      historyControllersRef.current.delete(paneId);
+  const currentConfig = useMemo<Mt5ConnectionConfig>(() => ({
+    mode,
+    bridgeUrl,
+    proxyUrl,
+    metaApiToken,
+    metaApiAccountId,
+    broker,
+    server,
+    login,
+    password,
+    linkedAccountId
+  }), [mode, bridgeUrl, proxyUrl, metaApiToken, metaApiAccountId, broker, server, login, password, linkedAccountId]);
+
+  const syncDealsIntoJournal = useCallback((deals: Mt5ClosedDealRecord[], mt5LoginStr: string) => {
+    if (!linkedAccount || deals.length === 0) return;
+    const mapped = deals.map(d => mapMt5ClosedDealToTrade(d, linkedAccount, mt5LoginStr));
+    const existingTickets = new Set(trades.filter(t => t.accountId === linkedAccount.id && t.ticket).map(t => String(t.ticket)));
+    const freshTrades = mapped.filter(m => !existingTickets.has(String(m.ticket)));
+    if (freshTrades.length > 0) {
+      importTrades(freshTrades, accounts);
+      setSyncedCountSession(prev => prev + freshTrades.length);
+      appendLog(
+        'success',
+        `Auto-journaled ${freshTrades.length} closed MT5 trade${freshTrades.length > 1 ? 's' : ''} into ${linkedAccount.name}.`
+      );
     }
-  }, []);
+  }, [linkedAccount, trades, accounts, importTrades, appendLog]);
 
-  const handleFocusPane = useCallback((paneId: string) => {
-    activePaneIdRef.current = paneId;
-  }, []);
+  const refreshSnapshot = useCallback(async (cfg: Mt5ConnectionConfig) => {
+    const snap = await fetchMt5Snapshot(cfg, DEFAULT_WATCHLIST);
+    setTelemetry(snap.account);
+    setQuotes(snap.quotes);
+    setPositions(snap.positions);
+    setOrders(snap.orders);
+    setClosedDeals(snap.closedDeals);
+    if (snap.symbols && snap.symbols.length > 0) {
+      setAvailableSymbols(Array.from(new Set([...DEFAULT_WATCHLIST, ...snap.symbols])));
+    }
+    if (snap.metaApiAccountId && snap.metaApiAccountId !== cfg.metaApiAccountId) {
+      setMetaApiAccountId(snap.metaApiAccountId);
+    }
+    setLastSyncTime(new Date().toLocaleTimeString());
 
-  // Update styles across all open charts and persist
-  const handleUpdateCandleStyles = useCallback((newStyles: ChartCandleStyles) => {
-    setCandleStyles(newStyles);
+    // Update linked account live balance & MT5 identity
+    if (linkedAccount) {
+      updateAccount(linkedAccount.id, {
+        currentBalance: snap.account.balance,
+        mt5Login: snap.account.login,
+        mt5Server: snap.account.server,
+        lastSynced: new Date().toISOString()
+      });
+    }
+
+    syncDealsIntoJournal(snap.closedDeals, snap.account.login || cfg.login);
+  }, [linkedAccount, updateAccount, syncDealsIntoJournal]);
+
+  const handleConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setConnectError(null);
+    setIsConnecting(true);
     try {
-      localStorage.setItem(CANDLE_STYLES_KEY, JSON.stringify(newStyles));
-    } catch (_) {}
-    activeChartsRef.current.forEach((inst) => {
-      applyCandleStylesToChart(inst, newStyles, theme === 'dark');
-    });
-  }, [theme]);
-
-  const resolveActiveHistoryController = useCallback((): DrawingHistoryController | null => {
-    const focused = historyControllersRef.current.get(activePaneIdRef.current);
-    if (focused) return focused;
-    const first = historyControllersRef.current.values().next();
-    return first.done ? null : first.value;
-  }, []);
-
-  const handleUndo = useCallback(() => {
-    const controller = resolveActiveHistoryController();
-    controller?.undo();
-  }, [resolveActiveHistoryController]);
-
-  const handleRedo = useCallback(() => {
-    const controller = resolveActiveHistoryController();
-    controller?.redo();
-  }, [resolveActiveHistoryController]);
-
-  // Global TradingView Keyboard Shortcuts for Undo (Ctrl+Z / Cmd+Z) & Redo (Ctrl+Y / Cmd+Y / Shift+Z)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      const modKey = e.ctrlKey || e.metaKey;
-      if (!modKey || e.altKey) return;
-
-      const isUndo = e.code === 'KeyZ' && !e.shiftKey;
-      const isRedo = e.code === 'KeyY' || (e.code === 'KeyZ' && e.shiftKey);
-
-      if (isUndo) {
-        e.preventDefault();
-        e.stopPropagation();
-        handleUndo();
-      } else if (isRedo) {
-        e.preventDefault();
-        e.stopPropagation();
-        handleRedo();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [handleUndo, handleRedo]);
-
-  const handleSelectFavoriteTool = useCallback((toolKey: string) => {
-    const targetChart =
-      activeChartsRef.current.get(activePaneIdRef.current) ||
-      primaryChartRef.current ||
-      activeChartsRef.current.values().next().value ||
-      null;
-    if (!targetChart) return;
-
-    setActiveFavoriteTool(toolKey);
-    const controller =
-      historyControllersRef.current.get(activePaneIdRef.current) ||
-      resolveActiveHistoryController();
-    const defaults = controller?.getDefaultCallbacks() ?? {};
-
-    try {
-      if (typeof (targetChart as any).createDrawing === 'function') {
-        (targetChart as any).createDrawing({
-          groupId: 'drawing_tools',
-          name: toolKey,
-          visible: true,
-          lock: false
-        });
-      } else {
-        targetChart.getWidget?.()?.createOverlay?.({
-          groupId: 'drawing_tools',
-          name: toolKey,
-          visible: true,
-          lock: false,
-          ...defaults
-        });
-      }
-    } catch (_) {}
-
-    setTimeout(() => {
-      setActiveFavoriteTool((prev) => (prev === toolKey ? null : prev));
-    }, 600);
-  }, [resolveActiveHistoryController]);
-
-  // Persist symbol & timeframe
-  const handleSaveState = useCallback((symbol: SymbolInfo, period: Period) => {
-    try {
-      const prev = (() => {
-        try {
-          const r = localStorage.getItem(STORAGE_KEY);
-          return r ? JSON.parse(r) : {};
-        } catch (_) {
-          return {};
-        }
-      })();
-
-      const updated = {
-        ...prev,
-        symbol,
-        period,
-        layout,
-        updatedAt: Date.now()
+      const { account, metaApiAccountId: resolvedId } = await connectMt5Session(currentConfig);
+      const nextConfig: Mt5ConnectionConfig = {
+        ...currentConfig,
+        metaApiAccountId: resolvedId || currentConfig.metaApiAccountId
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-    } catch (_) {}
-  }, [layout]);
-
-  const handleSelectLayout = (newLayout: LayoutMode) => {
-    setLayout(newLayout);
-    setShowLayoutModal(false);
-    try {
-      const prev = (() => {
-        try {
-          const r = localStorage.getItem(STORAGE_KEY);
-          return r ? JSON.parse(r) : {};
-        } catch (_) {
-          return {};
-        }
-      })();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...prev, layout: newLayout }));
-    } catch (_) {}
-
-    // Dispatch resize events across animation frames so all panes fit screen exactly
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 40);
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 150);
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 400);
+      if (resolvedId) setMetaApiAccountId(resolvedId);
+      saveMt5Config(nextConfig);
+      setTelemetry(account);
+      setIsConnected(true);
+      setConnectModalOpen(false);
+      if (linkedAccountId) setActiveAccountId(linkedAccountId);
+      appendLog('success', `Connected to MT5 #${account.login} (${account.server}) · Balance: ${formatCurrency(account.balance)}`);
+      await refreshSnapshot(nextConfig);
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to connect to MT5 terminal.';
+      setConnectError(msg);
+      appendLog('error', `MT5 Login failed: ${msg}`);
+    } finally {
+      setIsConnecting(false);
+    }
   };
 
-  const isDark = theme === 'dark';
-  const pageBgColor = isDark ? '#151517' : '#ffffff';
-  const gridGapBgColor = isDark ? '#22242a' : '#ebedf1';
+  const handleDisconnect = () => {
+    setIsConnected(false);
+    setTelemetry(null);
+    setPositions([]);
+    setOrders([]);
+    appendLog('warn', 'Disconnected from MT5 live session.');
+  };
+
+  // Live polling loop when connected (every 2.5s)
+  useEffect(() => {
+    if (!isConnected) return;
+    let active = true;
+    const tick = async () => {
+      try {
+        if (!active) return;
+        await refreshSnapshot(currentConfig);
+      } catch (err: any) {
+        if (active) {
+          appendLog('warn', `Sync retry: ${err?.message || 'Temporary connection hiccup'}`);
+        }
+      }
+    };
+    const timer = window.setInterval(tick, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isConnected, currentConfig, refreshSnapshot, appendLog]);
+
+  // Load chart candles (from MT5 when connected, otherwise preview feed)
+  useEffect(() => {
+    let cancelled = false;
+    const loadCandles = async () => {
+      try {
+        const bars = isConnected
+          ? await fetchMt5Candles(currentConfig, selectedSymbol, timeframe, 200)
+          : await fetchPreviewCandles(selectedSymbol, timeframe);
+        if (!cancelled && bars.length > 0) {
+          setChartCandles(bars);
+        } else if (!cancelled && !isConnected) {
+          setChartCandles(await fetchPreviewCandles(selectedSymbol, timeframe));
+        }
+      } catch {
+        if (!cancelled) {
+          setChartCandles(await fetchPreviewCandles(selectedSymbol, timeframe));
+        }
+      }
+    };
+    loadCandles();
+    const timer = window.setInterval(loadCandles, isConnected ? 4000 : 15000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isConnected, currentConfig, selectedSymbol, timeframe]);
+
+  // Initialize lightweight-charts canvas
+  useEffect(() => {
+    const container = chartContainerRef.current;
+    if (!container) return;
+
+    const isDark = theme === 'dark';
+    const chart = createChart(container, {
+      layout: {
+        background: { type: ColorType.Solid, color: isDark ? '#0D0E12' : '#FFFFFF' },
+        textColor: isDark ? '#9CA3AF' : '#475467'
+      },
+      grid: {
+        vertLines: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.06)' },
+        horzLines: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.06)' }
+      },
+      rightPriceScale: {
+        borderColor: isDark ? '#1E2028' : '#E4E7EC'
+      },
+      timeScale: {
+        borderColor: isDark ? '#1E2028' : '#E4E7EC',
+        timeVisible: true
+      },
+      width: container.clientWidth,
+      height: container.clientHeight
+    });
+
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: '#10b981',
+      downColor: '#f43f5e',
+      borderVisible: false,
+      wickUpColor: '#10b981',
+      wickDownColor: '#f43f5e'
+    });
+
+    chartApiRef.current = chart;
+    candleSeriesRef.current = series;
+
+    const ro = new ResizeObserver(() => {
+      if (chartContainerRef.current && chartApiRef.current) {
+        chartApiRef.current.applyOptions({
+          width: chartContainerRef.current.clientWidth,
+          height: chartContainerRef.current.clientHeight
+        });
+      }
+    });
+    ro.observe(container);
+
+    return () => {
+      ro.disconnect();
+      chart.remove();
+      chartApiRef.current = null;
+      candleSeriesRef.current = null;
+    };
+  }, [theme]);
+
+  // Push candle updates & open position lines onto chart
+  useEffect(() => {
+    const series = candleSeriesRef.current;
+    if (!series || chartCandles.length === 0) return;
+
+    const formatted = chartCandles
+      .filter(b => b.time > 0)
+      .sort((a, b) => a.time - b.time)
+      .map(b => ({
+        time: b.time as UTCTimestamp,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close
+      }));
+    series.setData(formatted);
+
+    // Clear previous price lines
+    for (const pl of priceLinesRef.current) {
+      try {
+        series.removePriceLine(pl);
+      } catch {
+        // Ignore stale price line
+      }
+    }
+    priceLinesRef.current = [];
+
+    // Draw open MT5 positions + SL/TP for active symbol
+    const symPositions = positions.filter(p => p.symbol === selectedSymbol.toUpperCase());
+    for (const pos of symPositions) {
+      const entryLine = series.createPriceLine({
+        price: pos.openPrice,
+        color: pos.type === 'BUY' ? '#10b981' : '#f43f5e',
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: `${pos.type} ${pos.volume}L (${pos.profit >= 0 ? '+' : ''}$${pos.profit.toFixed(2)})`
+      });
+      priceLinesRef.current.push(entryLine);
+      if (pos.sl) {
+        priceLinesRef.current.push(
+          series.createPriceLine({
+            price: pos.sl,
+            color: '#ef4444',
+            lineWidth: 1,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: `SL #${pos.ticket}`
+          })
+        );
+      }
+      if (pos.tp) {
+        priceLinesRef.current.push(
+          series.createPriceLine({
+            price: pos.tp,
+            color: '#22c55e',
+            lineWidth: 1,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: `TP #${pos.ticket}`
+          })
+        );
+      }
+    }
+  }, [chartCandles, positions, selectedSymbol]);
+
+  const activeQuote = useMemo(() => {
+    const q = quotes.find(x => x.symbol === selectedSymbol.toUpperCase());
+    if (q) return q;
+    const lastBar = chartCandles[chartCandles.length - 1];
+    const bid = lastBar ? lastBar.close : 0;
+    const digits = selectedSymbol.includes('JPY') ? 3 : selectedSymbol.includes('XAU') || bid > 100 ? 2 : 5;
+    const spread = digits === 2 ? 0.25 : digits === 3 ? 0.015 : 0.00012;
+    return {
+      symbol: selectedSymbol,
+      bid,
+      ask: Number((bid + spread).toFixed(digits)),
+      spreadPoints: 15,
+      digits,
+      time: new Date().toISOString()
+    };
+  }, [quotes, selectedSymbol, chartCandles]);
+
+  // Pre-trade FundedFirm rule validation
+  const preTradeGuard = useMemo(() => {
+    const warnings: string[] = [];
+    const blocks: string[] = [];
+    if (!propMetrics) return { warnings, blocks };
+
+    const maxRiskPct = propMetrics.rule.maxRiskPerTradePercent;
+    const targetRisk = parseFloat(riskPercentPreset) || 0;
+    if (maxRiskPct !== undefined && targetRisk > maxRiskPct) {
+      warnings.push(`Selected risk (${targetRisk}%) exceeds ${propMetrics.firmName} max risk/trade (${maxRiskPct}%).`);
+    }
+    if (!propMetrics.rule.newsTradingAllowed) {
+      const check = evaluateTradeNewsAndHoldCompliance(new Date().toISOString(), undefined, selectedSymbol, propMetrics.rule);
+      if (check.newsViolation) {
+        blocks.push(`Instant Daily Restriction: ${check.newsViolation}.`);
+      }
+    }
+    if (!propMetrics.rule.overnightWeekendAllowed) {
+      const utcHour = new Date().getUTCHours();
+      if (utcHour === (propMetrics.rule.dailyResetUtcHour || 22) - 1) {
+        warnings.push('Daily 22:00 UTC reset approaches within 1 hour — remember to flatten before close.');
+      }
+    }
+    if (propMetrics.isDailyLossBreached || propMetrics.isMaxLossBreached) {
+      blocks.push('Linked Prop Firm drawdown rule already breached.');
+    }
+    return { warnings, blocks };
+  }, [propMetrics, riskPercentPreset, selectedSymbol]);
+
+  const handleCalculateRiskLots = () => {
+    const sl = parseFloat(slInput);
+    const refPrice = orderTab === 'market' ? activeQuote.bid : parseFloat(entryPriceInput) || activeQuote.bid;
+    const bal = telemetry?.equity || linkedAccount?.currentBalance || 10000;
+    const riskPct = parseFloat(riskPercentPreset) || 1;
+    const slDist = Math.abs(refPrice - sl);
+    if (!sl || slDist <= 0 || bal <= 0) {
+      appendLog('warn', 'Enter a valid Stop Loss price first to auto-calculate MT5 lot size.');
+      return;
+    }
+    const riskUsd = (bal * riskPct) / 100;
+    // Approximate contract value per 1.0 lot: FX ~100,000 units, Metals XAU ~100 oz, Crypto/Indices ~1 unit
+    const contractSize = selectedSymbol.includes('XAU')
+      ? 100
+      : selectedSymbol.includes('BTC') || selectedSymbol.includes('ETH') || selectedSymbol.includes('US30') || selectedSymbol.includes('NAS')
+      ? 1
+      : 100000;
+    const rawLots = riskUsd / (slDist * contractSize);
+    const roundedLots = Math.max(0.01, Math.min(50, Math.floor(rawLots * 100) / 100));
+    setVolume(roundedLots.toFixed(2));
+    appendLog('info', `Risk sizing: ${riskPct}% ($${riskUsd.toFixed(2)}) at SL ${sl} => ${roundedLots.toFixed(2)} lots`);
+  };
+
+  const handleSubmitOrder = async (directionOverride?: 'BUY' | 'SELL') => {
+    if (!isConnected) {
+      setConnectModalOpen(true);
+      appendLog('warn', 'Connect your MT5 account first to send real live orders.');
+      return;
+    }
+    const lot = parseFloat(volume);
+    if (!lot || lot <= 0) {
+      appendLog('error', 'Lot size must be greater than 0.');
+      return;
+    }
+    const orderType = orderTab === 'market'
+      ? (directionOverride === 'SELL' ? 'MARKET_SELL' : 'MARKET_BUY')
+      : pendingType;
+
+    setIsSubmittingOrder(true);
+    try {
+      const res = await placeMt5Order(currentConfig, {
+        symbol: selectedSymbol.toUpperCase(),
+        orderType,
+        volume: lot,
+        price: orderTab === 'pending' ? parseFloat(entryPriceInput) || undefined : undefined,
+        sl: slInput ? parseFloat(slInput) : undefined,
+        tp: tpInput ? parseFloat(tpInput) : undefined,
+        comment: orderComment.trim() || (propMetrics ? `${propMetrics.firmName} ${propMetrics.program}` : 'TraderZone MT5')
+      });
+      appendLog('success', `Executed ${orderType} ${lot}L ${selectedSymbol} (Order #${res.order || 'OK'})`);
+      await refreshSnapshot(currentConfig);
+    } catch (err: any) {
+      appendLog('error', `Order failed: ${err?.message || 'Rejected by MT5 server'}`);
+    } finally {
+      setIsSubmittingOrder(false);
+    }
+  };
+
+  const handleClosePosition = async (pos: Mt5OpenPosition) => {
+    try {
+      await closeMt5Position(currentConfig, pos.ticket);
+      appendLog('success', `Closed ${pos.symbol} #${pos.ticket} — waiting for deal auto-journal sync...`);
+      await refreshSnapshot(currentConfig);
+    } catch (err: any) {
+      appendLog('error', `Failed to close #${pos.ticket}: ${err?.message}`);
+    }
+  };
+
+  const handleSaveModifyPosition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingPos) return;
+    try {
+      await modifyMt5Position(currentConfig, editingPos.ticket, editSl ? parseFloat(editSl) : 0, editTp ? parseFloat(editTp) : 0);
+      appendLog('success', `Modified SL/TP on ${editingPos.symbol} #${editingPos.ticket}`);
+      setEditingPos(null);
+      await refreshSnapshot(currentConfig);
+    } catch (err: any) {
+      appendLog('error', `Modify SL/TP failed: ${err?.message}`);
+    }
+  };
+
+  const handleCancelOrder = async (ord: Mt5PendingOrder) => {
+    try {
+      await cancelMt5Order(currentConfig, ord.ticket);
+      appendLog('info', `Cancelled pending order #${ord.ticket} (${ord.symbol})`);
+      await refreshSnapshot(currentConfig);
+    } catch (err: any) {
+      appendLog('error', `Cancel order failed: ${err?.message}`);
+    }
+  };
+
+  const filteredSymbols = useMemo(() => {
+    const q = symbolFilter.trim().toUpperCase();
+    return availableSymbols.filter(s => !q || s.includes(q));
+  }, [availableSymbols, symbolFilter]);
+
+  const bridgeCmd = 'python3 scripts/mt5_bridge_server.py';
 
   return (
-    <div
-      className="w-full h-full flex flex-col flex-1 min-h-0 relative overflow-hidden"
-      style={{
-        width: '100%',
-        height: 'calc(100vh - 4rem)',
-        maxHeight: 'calc(100vh - 4rem)',
-        backgroundColor: pageBgColor
-      }}
-    >
-      {/* Multi-Chart Grid Renderers */}
-      {layout === '1x1' && (
-        <div
-          className="grid grid-cols-1 grid-rows-1 flex-1 h-full w-full min-h-0 overflow-hidden"
-          style={{ flex: '1 1 0%', height: '100%', gridTemplateRows: '1fr', backgroundColor: pageBgColor }}
-        >
-          <SingleChartPane
-            paneId="main-1"
-            initialSymbol={primarySymbol}
-            initialPeriod={primaryPeriod}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            onSaveState={handleSaveState}
-            chartRefCallback={(inst) => registerChart('main-1', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-        </div>
-      )}
-
-      {layout === '1x2' && (
-        <div
-          className="grid grid-cols-2 grid-rows-1 flex-1 h-full w-full min-h-0 overflow-hidden gap-[2px]"
-          style={{ flex: '1 1 0%', height: '100%', gridTemplateRows: '1fr', backgroundColor: gridGapBgColor }}
-        >
-          <SingleChartPane
-            paneId="split-h-1"
-            initialSymbol={primarySymbol}
-            initialPeriod={primaryPeriod}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            onSaveState={handleSaveState}
-            chartRefCallback={(inst) => registerChart('split-h-1', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-          <SingleChartPane
-            paneId="split-h-2"
-            initialSymbol={PRESET_SYMBOLS.ETHUSDT}
-            initialPeriod={{ multiplier: 15, timespan: 'minute', text: '15m' }}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            chartRefCallback={(inst) => registerChart('split-h-2', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-        </div>
-      )}
-
-      {layout === '2x1' && (
-        <div
-          className="grid grid-cols-1 grid-rows-2 flex-1 h-full w-full min-h-0 overflow-hidden gap-[2px]"
-          style={{ flex: '1 1 0%', height: '100%', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', backgroundColor: gridGapBgColor }}
-        >
-          <SingleChartPane
-            paneId="split-v-1"
-            initialSymbol={primarySymbol}
-            initialPeriod={primaryPeriod}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            onSaveState={handleSaveState}
-            chartRefCallback={(inst) => registerChart('split-v-1', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-          <SingleChartPane
-            paneId="split-v-2"
-            initialSymbol={PRESET_SYMBOLS.ETHUSDT}
-            initialPeriod={{ multiplier: 15, timespan: 'minute', text: '15m' }}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            chartRefCallback={(inst) => registerChart('split-v-2', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-        </div>
-      )}
-
-      {layout === '1+2' && (
-        <div
-          className="grid grid-cols-2 grid-rows-1 flex-1 h-full w-full min-h-0 overflow-hidden gap-[2px]"
-          style={{ flex: '1 1 0%', height: '100%', gridTemplateRows: '1fr', backgroundColor: gridGapBgColor }}
-        >
-          <div className="h-full w-full min-h-0 overflow-hidden flex flex-col flex-1">
-            <SingleChartPane
-              paneId="split-t-1"
-              initialSymbol={primarySymbol}
-              initialPeriod={primaryPeriod}
-              theme={theme}
-              candleStyles={candleStyles}
-              onLayoutClick={() => setShowLayoutModal(true)}
-              onOpenSettings={() => setShowSettingsModal(true)}
-              onSaveState={handleSaveState}
-              chartRefCallback={(inst) => registerChart('split-t-1', inst)}
-              onRegisterHistory={registerHistory}
-              onFocusPane={handleFocusPane}
-            />
+    <div className="flex-1 h-full flex flex-col bg-background text-foreground overflow-hidden select-none">
+      {/* Top MT5 Telemetry & Action Header */}
+      <div className="h-12 px-3 border-b border-border bg-surface flex items-center justify-between gap-3 shrink-0 overflow-x-auto">
+        <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 font-black text-sm tracking-tight">
+            <TerminalIcon className="w-4 h-4 text-primary" />
+            <span>MT5 Web Terminal</span>
           </div>
-          <div
-            className="grid grid-cols-1 grid-rows-2 h-full w-full min-h-0 overflow-hidden gap-[2px]"
-            style={{ height: '100%', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', backgroundColor: gridGapBgColor }}
-          >
-            <SingleChartPane
-              paneId="split-t-2"
-              initialSymbol={PRESET_SYMBOLS.ETHUSDT}
-              initialPeriod={{ multiplier: 15, timespan: 'minute', text: '15m' }}
-              theme={theme}
-              candleStyles={candleStyles}
-              onLayoutClick={() => setShowLayoutModal(true)}
-              onOpenSettings={() => setShowSettingsModal(true)}
-              chartRefCallback={(inst) => registerChart('split-t-2', inst)}
-              onRegisterHistory={registerHistory}
-              onFocusPane={handleFocusPane}
-            />
-            <SingleChartPane
-              paneId="split-t-3"
-              initialSymbol={PRESET_SYMBOLS.SOLUSDT}
-              initialPeriod={{ multiplier: 1, timespan: 'hour', text: '1h' }}
-              theme={theme}
-              candleStyles={candleStyles}
-              onLayoutClick={() => setShowLayoutModal(true)}
-              onOpenSettings={() => setShowSettingsModal(true)}
-              chartRefCallback={(inst) => registerChart('split-t-3', inst)}
-              onRegisterHistory={registerHistory}
-              onFocusPane={handleFocusPane}
-            />
-          </div>
-        </div>
-      )}
 
-      {layout === '2x2' && (
-        <div
-          className="grid grid-cols-2 grid-rows-2 flex-1 h-full w-full min-h-0 overflow-hidden gap-[2px]"
-          style={{ flex: '1 1 0%', height: '100%', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', backgroundColor: gridGapBgColor }}
-        >
-          <SingleChartPane
-            paneId="grid-4-1"
-            initialSymbol={primarySymbol}
-            initialPeriod={primaryPeriod}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            onSaveState={handleSaveState}
-            chartRefCallback={(inst) => registerChart('grid-4-1', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-          <SingleChartPane
-            paneId="grid-4-2"
-            initialSymbol={PRESET_SYMBOLS.ETHUSDT}
-            initialPeriod={{ multiplier: 15, timespan: 'minute', text: '15m' }}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            chartRefCallback={(inst) => registerChart('grid-4-2', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-          <SingleChartPane
-            paneId="grid-4-3"
-            initialSymbol={PRESET_SYMBOLS.SOLUSDT}
-            initialPeriod={{ multiplier: 1, timespan: 'hour', text: '1h' }}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            chartRefCallback={(inst) => registerChart('grid-4-3', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-          <SingleChartPane
-            paneId="grid-4-4"
-            initialSymbol={PRESET_SYMBOLS.BNBUSDT}
-            initialPeriod={{ multiplier: 4, timespan: 'hour', text: '4h' }}
-            theme={theme}
-            candleStyles={candleStyles}
-            onLayoutClick={() => setShowLayoutModal(true)}
-            onOpenSettings={() => setShowSettingsModal(true)}
-            chartRefCallback={(inst) => registerChart('grid-4-4', inst)}
-            onRegisterHistory={registerHistory}
-            onFocusPane={handleFocusPane}
-          />
-        </div>
-      )}
-
-      {/* TradingView-Style Favorite Drawing Tools Toolbar on Chart */}
-      <FavoriteDrawingsBar
-        theme={theme}
-        onSelectTool={handleSelectFavoriteTool}
-        activeTool={activeFavoriteTool}
-      />
-
-      {/* TradingView-Style Chart Settings & Candle Color Customization Modal */}
-      {showSettingsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div
-            className={`border rounded-2xl p-6 shadow-2xl max-w-lg w-full transition-colors ${
-              isDark
-                ? 'bg-[#1c1c20] border-white/10 text-white'
-                : 'bg-white border-slate-200 text-slate-800'
+          <button
+            type="button"
+            onClick={() => setConnectModalOpen(true)}
+            className={`px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              isConnected
+                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                : 'bg-amber-500/15 text-amber-400 border-amber-500/30 hover:bg-amber-500/25'
             }`}
           >
-            {/* Modal Header */}
-            <div className={`flex items-center justify-between pb-4 border-b mb-5 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
-              <div>
-                <h3 className="text-base font-bold flex items-center gap-2">
-                  <Palette className="w-5 h-5 text-blue-500" />
-                  Chart Settings & Candle Colors
-                </h3>
-                <p className={`text-xs mt-0.5 ${isDark ? 'text-white/50' : 'text-slate-500'}`}>
-                  Customize candlestick colors, scale types, borders, wicks, and theme.
-                </p>
-              </div>
-              <button
-                onClick={() => setShowSettingsModal(false)}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-400 hover:text-slate-700'
-                }`}
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+            {isConnected ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+            <span>
+              {isConnected && telemetry
+                ? `MT5 #${telemetry.login} · ${telemetry.server}`
+                : 'Connect MT5 Account'}
+            </span>
+          </button>
 
-            <div className="space-y-5 max-h-[72vh] overflow-y-auto pr-1">
-              {/* Theme Toggle Section */}
-              <div className={`p-3.5 rounded-xl border flex items-center justify-between ${
-                isDark ? 'bg-white/[0.03] border-white/10' : 'bg-slate-50 border-slate-200'
-              }`}>
-                <div className="flex items-center gap-2.5">
-                  {isDark ? <Moon className="w-4 h-4 text-purple-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
-                  <div>
-                    <div className="text-xs font-semibold">Chart Theme</div>
-                    <div className={`text-[11px] ${isDark ? 'text-white/50' : 'text-slate-500'}`}>
-                      {isDark ? 'Dark theme (TradingView Dark)' : 'Light theme (TradingView Light)'}
-                    </div>
-                  </div>
-                </div>
+          {syncedCountSession > 0 && (
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/30 font-bold">
+              +{syncedCountSession} Auto-Journaled
+            </span>
+          )}
+        </div>
+
+        {/* Account Balance / Equity / Margin HUD */}
+        <div className="hidden lg:flex items-center gap-4 text-[11px] font-mono shrink-0">
+          <div>
+            <span className="text-muted mr-1">BAL</span>
+            <span className="font-bold text-foreground">
+              {formatCurrency(telemetry ? telemetry.balance : linkedAccount?.currentBalance || 0)}
+            </span>
+          </div>
+          <div>
+            <span className="text-muted mr-1">EQ</span>
+            <span className="font-bold text-foreground">
+              {formatCurrency(telemetry ? telemetry.equity : linkedAccount?.currentBalance || 0)}
+            </span>
+          </div>
+          <div>
+            <span className="text-muted mr-1">P&amp;L</span>
+            <span className={`font-bold ${(telemetry?.profit || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {(telemetry?.profit || 0) >= 0 ? '+' : ''}
+              {formatCurrency(telemetry?.profit || 0)}
+            </span>
+          </div>
+          <div>
+            <span className="text-muted mr-1">FREE</span>
+            <span className="font-semibold text-foreground">{formatCurrency(telemetry?.marginFree || 0)}</span>
+          </div>
+          {propMetrics && (
+            <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-surface-card border border-border">
+              {propMetrics.isDailyLossBreached || propMetrics.isMaxLossBreached ? (
+                <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span className="text-[10px] font-sans font-bold text-muted">{propMetrics.firmName}:</span>
+              <span className="text-[10px] text-emerald-400 font-bold">
+                DD Left {formatCurrency(propMetrics.maxLossRemaining)} · Day Left {formatCurrency(propMetrics.dailyLossRemaining)}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <select
+            value={linkedAccountId}
+            onChange={e => {
+              setLinkedAccountId(e.target.value);
+              if (e.target.value) setActiveAccountId(e.target.value);
+            }}
+            className="px-2 py-1 rounded-lg bg-surface-card border border-border text-[11px] font-semibold text-foreground focus:outline-none focus:border-primary"
+            title="Journal account where executed MT5 trades are saved"
+          >
+            {accounts.map(acc => (
+              <option key={acc.id} value={acc.id}>
+                Journal → {acc.name}
+              </option>
+            ))}
+          </select>
+
+          {isConnected && (
+            <button
+              type="button"
+              onClick={() => refreshSnapshot(currentConfig)}
+              className="px-2.5 py-1 rounded-lg bg-surface-card border border-border hover:border-primary/50 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              title={lastSyncTime ? `Last synced ${lastSyncTime}` : 'Sync MT5 deals now'}
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-primary" />
+              <span>Sync</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => navigate('/trading-chart')}
+            className="px-2.5 py-1 rounded-lg bg-surface-card border border-border hover:border-primary/50 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+          >
+            <CandlestickChart className="w-3.5 h-3.5 text-purple-400" />
+            <span className="hidden sm:inline">Trading Chart</span>
+          </button>
+
+          {isConnected ? (
+            <button
+              type="button"
+              onClick={handleDisconnect}
+              className="px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[11px] font-bold cursor-pointer hover:bg-rose-500/20"
+            >
+              Disconnect
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConnectModalOpen(true)}
+              className="px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:bg-primary-hover"
+            >
+              <PlugZap className="w-3.5 h-3.5" />
+              <span>MT5 Login</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main 3-Column Terminal Workspace */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* LEFT: Market Watch */}
+        <div className="w-full lg:w-56 border-b lg:border-b-0 lg:border-r border-border bg-surface flex flex-col shrink-0 max-h-48 lg:max-h-none">
+          <div className="p-2 border-b border-border flex items-center gap-1.5">
+            <Search className="w-3.5 h-3.5 text-muted shrink-0" />
+            <input
+              type="text"
+              value={symbolFilter}
+              onChange={e => setSymbolFilter(e.target.value)}
+              placeholder="Market Watch..."
+              className="w-full bg-transparent text-xs text-foreground placeholder:text-muted focus:outline-none"
+            />
+          </div>
+          <div className="flex-1 overflow-y-auto divide-y divide-border/60">
+            {filteredSymbols.map(sym => {
+              const q = quotes.find(x => x.symbol === sym);
+              const isSelected = selectedSymbol === sym;
+              return (
                 <button
+                  key={sym}
                   type="button"
-                  onClick={() => setTheme(isDark ? 'light' : 'dark')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
-                    isDark
-                      ? 'bg-white/10 border-white/15 text-white hover:bg-white/20'
-                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100 shadow-sm'
+                  onClick={() => setSelectedSymbol(sym)}
+                  className={`w-full px-2.5 py-2 flex items-center justify-between text-left transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-primary/15 border-l-2 border-l-primary text-foreground'
+                      : 'hover:bg-black/5 dark:hover:bg-white/[0.04] text-muted hover:text-foreground'
                   }`}
                 >
-                  {isDark ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-purple-500" />}
-                  <span>Switch to {isDark ? 'Light' : 'Dark'}</span>
+                  <div>
+                    <div className="text-xs font-bold text-foreground">{sym}</div>
+                    <div className="text-[10px] text-muted font-mono">
+                      {q ? `Spr ${q.spreadPoints}` : isConnected ? 'Click to load' : 'Preview'}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono text-[11px]">
+                    <div className="text-rose-400 font-semibold">{q ? q.bid.toFixed(q.digits) : '—'}</div>
+                    <div className="text-emerald-400 font-semibold">{q ? q.ask.toFixed(q.digits) : '—'}</div>
+                  </div>
                 </button>
-              </div>
+              );
+            })}
+          </div>
+        </div>
 
-              {/* Color Presets */}
-              <div>
-                <label className="text-xs font-semibold flex items-center gap-1.5 mb-2.5">
-                  <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                  Color Palettes & Presets
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {COLOR_PRESETS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => {
-                        handleUpdateCandleStyles({
-                          ...candleStyles,
-                          upColor: preset.up,
-                          downColor: preset.down,
-                          upBorderColor: preset.up,
-                          downBorderColor: preset.down,
-                          upWickColor: preset.up,
-                          downWickColor: preset.down
-                        });
-                      }}
-                      className={`flex items-center gap-2 p-2 rounded-lg border text-left transition-all cursor-pointer ${
-                        candleStyles.upColor.toLowerCase() === preset.up.toLowerCase() &&
-                        candleStyles.downColor.toLowerCase() === preset.down.toLowerCase()
-                          ? 'border-blue-500 bg-blue-500/10'
-                          : isDark
-                          ? 'border-white/10 hover:border-white/20 bg-white/[0.02]'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                    >
-                      <div className="flex gap-1 shrink-0">
-                        <span className="w-3 h-4 rounded-sm" style={{ backgroundColor: preset.up }} />
-                        <span className="w-3 h-4 rounded-sm" style={{ backgroundColor: preset.down }} />
-                      </div>
-                      <span className="text-[11px] font-medium truncate">{preset.name}</span>
-                    </button>
+        {/* CENTER: Live Execution Chart + Positions/History Dock */}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+          {/* Chart Top Bar */}
+          <div className="h-9 px-3 border-b border-border bg-surface-card flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-black tracking-wide text-foreground">{selectedSymbol}</span>
+              <div className="flex items-center gap-1">
+                {MT5_TIMEFRAMES.map(tf => (
+                  <button
+                    key={tf}
+                    type="button"
+                    onClick={() => setTimeframe(tf)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                      timeframe === tf ? 'bg-primary text-white' : 'text-muted hover:text-foreground'
+                    }`}
+                  >
+                    {tf}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="text-[11px] font-mono flex items-center gap-2">
+              {!isConnected && (
+                <span className="text-[10px] font-sans px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/25">
+                  Preview Feed · Connect MT5 for Broker Ticks
+                </span>
+              )}
+              <span className="text-rose-400 font-bold">BID {activeQuote.bid ? activeQuote.bid.toFixed(activeQuote.digits) : '—'}</span>
+              <span className="text-emerald-400 font-bold">ASK {activeQuote.ask ? activeQuote.ask.toFixed(activeQuote.digits) : '—'}</span>
+            </div>
+          </div>
+
+          {/* Chart Canvas */}
+          <div ref={chartContainerRef} className="flex-1 min-h-[220px] w-full relative" />
+
+          {/* Bottom MT5 Dock */}
+          <div className="h-56 border-t border-border bg-surface flex flex-col shrink-0">
+            <div className="h-8 px-2 border-b border-border flex items-center gap-1 overflow-x-auto bg-surface-card shrink-0">
+              {[
+                { id: 'positions', label: `Positions (${positions.length})` },
+                { id: 'orders', label: `Pending (${orders.length})` },
+                { id: 'history', label: `Trade History (${closedDeals.length})` },
+                { id: 'logs', label: `Journal & Rule Log (${logs.length})` },
+                { id: 'webterminal', label: 'External MT5 Web' }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBottomTab(tab.id as any)}
+                  className={`px-2.5 py-1 rounded text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    bottomTab === tab.id
+                      ? 'bg-primary/20 text-primary border border-primary/30'
+                      : 'text-muted hover:text-foreground'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex-1 overflow-auto p-2 text-xs">
+              {bottomTab === 'positions' && (
+                positions.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-muted text-xs gap-1">
+                    <span>{isConnected ? 'No open MT5 positions right now.' : 'Connect your MT5 account to view & manage live open positions.'}</span>
+                  </div>
+                ) : (
+                  <table className="w-full text-left font-mono text-[11px]">
+                    <thead>
+                      <tr className="border-b border-border text-muted font-sans uppercase text-[10px]">
+                        <th className="py-1 px-2">Ticket</th>
+                        <th className="py-1 px-2">Symbol</th>
+                        <th className="py-1 px-2">Side</th>
+                        <th className="py-1 px-2">Lots</th>
+                        <th className="py-1 px-2">Entry</th>
+                        <th className="py-1 px-2">Current</th>
+                        <th className="py-1 px-2">SL / TP</th>
+                        <th className="py-1 px-2">Profit</th>
+                        <th className="py-1 px-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {positions.map(pos => (
+                        <tr key={pos.ticket} className="hover:bg-white/[0.02]">
+                          <td className="py-1.5 px-2 text-muted">#{pos.ticket}</td>
+                          <td className="py-1.5 px-2 font-bold text-foreground">{pos.symbol}</td>
+                          <td className="py-1.5 px-2">
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${pos.type === 'BUY' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}`}>
+                              {pos.type}
+                            </span>
+                          </td>
+                          <td className="py-1.5 px-2">{pos.volume}</td>
+                          <td className="py-1.5 px-2">{pos.openPrice}</td>
+                          <td className="py-1.5 px-2">{pos.currentPrice}</td>
+                          <td className="py-1.5 px-2 text-muted">{pos.sl || '—'} / {pos.tp || '—'}</td>
+                          <td className={`py-1.5 px-2 font-bold ${pos.profit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {pos.profit >= 0 ? '+' : ''}{formatCurrency(pos.profit)}
+                          </td>
+                          <td className="py-1.5 px-2 text-right space-x-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPos(pos);
+                                setEditSl(pos.sl ? String(pos.sl) : '');
+                                setEditTp(pos.tp ? String(pos.tp) : '');
+                              }}
+                              className="px-2 py-0.5 rounded bg-surface-card border border-border hover:border-primary text-[10px] font-sans font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Pencil className="w-3 h-3" /> SL/TP
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleClosePosition(pos)}
+                              className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-400 hover:bg-rose-500/25 text-[10px] font-sans font-bold cursor-pointer"
+                            >
+                              Close
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              )}
+
+              {bottomTab === 'orders' && (
+                orders.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-muted text-xs">No active pending orders.</div>
+                ) : (
+                  <table className="w-full text-left font-mono text-[11px]">
+                    <thead>
+                      <tr className="border-b border-border text-muted font-sans uppercase text-[10px]">
+                        <th className="py-1 px-2">Ticket</th>
+                        <th className="py-1 px-2">Symbol</th>
+                        <th className="py-1 px-2">Type</th>
+                        <th className="py-1 px-2">Lots</th>
+                        <th className="py-1 px-2">Price</th>
+                        <th className="py-1 px-2">SL / TP</th>
+                        <th className="py-1 px-2 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {orders.map(ord => (
+                        <tr key={ord.ticket}>
+                          <td className="py-1.5 px-2 text-muted">#{ord.ticket}</td>
+                          <td className="py-1.5 px-2 font-bold">{ord.symbol}</td>
+                          <td className="py-1.5 px-2">{ord.type}</td>
+                          <td className="py-1.5 px-2">{ord.volume}</td>
+                          <td className="py-1.5 px-2">{ord.openPrice}</td>
+                          <td className="py-1.5 px-2">{ord.sl || '—'} / {ord.tp || '—'}</td>
+                          <td className="py-1.5 px-2 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleCancelOrder(ord)}
+                              className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-400 text-[10px] font-sans font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              )}
+
+              {bottomTab === 'history' && (
+                closedDeals.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-muted text-xs">
+                    No MT5 closed deals loaded yet. Once connected, every closed trade automatically syncs to your Journal.
+                  </div>
+                ) : (
+                  <table className="w-full text-left font-mono text-[11px]">
+                    <thead>
+                      <tr className="border-b border-border text-muted font-sans uppercase text-[10px]">
+                        <th className="py-1 px-2">Closed</th>
+                        <th className="py-1 px-2">Symbol</th>
+                        <th className="py-1 px-2">Side</th>
+                        <th className="py-1 px-2">Lots</th>
+                        <th className="py-1 px-2">Entry → Exit</th>
+                        <th className="py-1 px-2">Net P&amp;L</th>
+                        <th className="py-1 px-2 text-right">Journal Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/50">
+                      {closedDeals.map(deal => (
+                        <tr key={deal.ticket}>
+                          <td className="py-1.5 px-2 text-muted">{new Date(deal.closeTime).toLocaleString()}</td>
+                          <td className="py-1.5 px-2 font-bold text-foreground">{deal.symbol}</td>
+                          <td className="py-1.5 px-2">{deal.direction}</td>
+                          <td className="py-1.5 px-2">{deal.volume}</td>
+                          <td className="py-1.5 px-2">{deal.entryPrice} → {deal.exitPrice}</td>
+                          <td className={`py-1.5 px-2 font-bold ${deal.netPnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {deal.netPnl >= 0 ? '+' : ''}{formatCurrency(deal.netPnl)}
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-sans">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
+                              <CheckCircle2 className="w-3 h-3" /> Journaled
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )
+              )}
+
+              {bottomTab === 'logs' && (
+                <div className="space-y-1 font-mono text-[11px]">
+                  {logs.map(entry => (
+                    <div key={entry.id} className="flex items-start gap-2">
+                      <span className="text-muted shrink-0">[{entry.time}]</span>
+                      <span
+                        className={
+                          entry.level === 'success'
+                            ? 'text-emerald-400'
+                            : entry.level === 'error'
+                            ? 'text-rose-400'
+                            : entry.level === 'warn'
+                            ? 'text-amber-400'
+                            : 'text-foreground'
+                        }
+                      >
+                        {entry.message}
+                      </span>
+                    </div>
                   ))}
-                </div>
-              </div>
-
-              {/* Candlestick Body Colors */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold flex items-center gap-1.5">
-                    <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
-                    Candle Body Colors
-                  </label>
-                  <label className="flex items-center gap-1.5 text-[11px] cursor-pointer opacity-80 hover:opacity-100">
-                    <input
-                      type="checkbox"
-                      checked={syncBordersWicks}
-                      onChange={(e) => setSyncBordersWicks(e.target.checked)}
-                      className="rounded border-slate-400 text-blue-600 focus:ring-0"
-                    />
-                    <span>Sync border & wick colors</span>
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Bullish (Up) */}
-                  <div className={`p-3 rounded-xl border flex flex-col gap-2 ${
-                    isDark ? 'bg-white/[0.02] border-white/10' : 'bg-slate-50 border-slate-200'
-                  }`}>
-                    <span className="text-[11px] font-medium text-emerald-500">Bullish (Up)</span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={candleStyles.upColor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          handleUpdateCandleStyles({
-                            ...candleStyles,
-                            upColor: val,
-                            ...(syncBordersWicks ? { upBorderColor: val, upWickColor: val } : {})
-                          });
-                        }}
-                        className="w-8 h-8 rounded border-none cursor-pointer bg-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={candleStyles.upColor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          handleUpdateCandleStyles({
-                            ...candleStyles,
-                            upColor: val,
-                            ...(syncBordersWicks ? { upBorderColor: val, upWickColor: val } : {})
-                          });
-                        }}
-                        className={`text-xs font-mono uppercase px-2 py-1 rounded border w-24 ${
-                          isDark ? 'bg-black/30 border-white/15 text-white' : 'bg-white border-slate-300 text-slate-800'
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Bearish (Down) */}
-                  <div className={`p-3 rounded-xl border flex flex-col gap-2 ${
-                    isDark ? 'bg-white/[0.02] border-white/10' : 'bg-slate-50 border-slate-200'
-                  }`}>
-                    <span className="text-[11px] font-medium text-rose-500">Bearish (Down)</span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={candleStyles.downColor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          handleUpdateCandleStyles({
-                            ...candleStyles,
-                            downColor: val,
-                            ...(syncBordersWicks ? { downBorderColor: val, downWickColor: val } : {})
-                          });
-                        }}
-                        className="w-8 h-8 rounded border-none cursor-pointer bg-transparent"
-                      />
-                      <input
-                        type="text"
-                        value={candleStyles.downColor}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          handleUpdateCandleStyles({
-                            ...candleStyles,
-                            downColor: val,
-                            ...(syncBordersWicks ? { downBorderColor: val, downWickColor: val } : {})
-                          });
-                        }}
-                        className={`text-xs font-mono uppercase px-2 py-1 rounded border w-24 ${
-                          isDark ? 'bg-black/30 border-white/15 text-white' : 'bg-white border-slate-300 text-slate-800'
-                        }`}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Candle Borders & Wicks (Visible when independent customizing is needed) */}
-              {!syncBordersWicks && (
-                <div className="space-y-3 pt-1 border-t border-dashed border-white/10">
-                  <div className="text-[11px] font-semibold opacity-70">Custom Borders & Wicks</div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span>Border Up</span>
-                      <input
-                        type="color"
-                        value={candleStyles.upBorderColor}
-                        onChange={(e) => handleUpdateCandleStyles({ ...candleStyles, upBorderColor: e.target.value })}
-                        className="w-6 h-6 rounded border-none cursor-pointer bg-transparent"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span>Border Down</span>
-                      <input
-                        type="color"
-                        value={candleStyles.downBorderColor}
-                        onChange={(e) => handleUpdateCandleStyles({ ...candleStyles, downBorderColor: e.target.value })}
-                        className="w-6 h-6 rounded border-none cursor-pointer bg-transparent"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span>Wick Up</span>
-                      <input
-                        type="color"
-                        value={candleStyles.upWickColor}
-                        onChange={(e) => handleUpdateCandleStyles({ ...candleStyles, upWickColor: e.target.value })}
-                        className="w-6 h-6 rounded border-none cursor-pointer bg-transparent"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span>Wick Down</span>
-                      <input
-                        type="color"
-                        value={candleStyles.downWickColor}
-                        onChange={(e) => handleUpdateCandleStyles({ ...candleStyles, downWickColor: e.target.value })}
-                        className="w-6 h-6 rounded border-none cursor-pointer bg-transparent"
-                      />
-                    </div>
-                  </div>
                 </div>
               )}
 
-              {/* Chart Display Style & Price Axis */}
-              <div className="grid grid-cols-2 gap-3">
-                {/* Chart Type */}
-                <div>
-                  <label className="text-xs font-semibold block mb-1.5">Chart Type</label>
-                  <select
-                    value={candleStyles.candleType}
-                    onChange={(e) => {
-                      handleUpdateCandleStyles({
-                        ...candleStyles,
-                        candleType: e.target.value as any
-                      });
-                    }}
-                    className={`w-full text-xs rounded-lg px-2.5 py-2 border transition-colors ${
-                      isDark ? 'bg-black/40 border-white/15 text-white' : 'bg-white border-slate-300 text-slate-800'
-                    }`}
-                  >
-                    <option value="candle_solid">Candles (Solid)</option>
-                    <option value="candle_stroke">Hollow Candles</option>
-                    <option value="ohlc">OHLC Bars</option>
-                    <option value="area">Area Line</option>
-                  </select>
-                </div>
-
-                {/* Price Axis Type */}
-                <div>
-                  <label className="text-xs font-semibold block mb-1.5">Price Axis Type</label>
-                  <select
-                    value={candleStyles.priceAxisType}
-                    onChange={(e) => {
-                      handleUpdateCandleStyles({
-                        ...candleStyles,
-                        priceAxisType: e.target.value as any
-                      });
-                    }}
-                    className={`w-full text-xs rounded-lg px-2.5 py-2 border transition-colors ${
-                      isDark ? 'bg-black/40 border-white/15 text-white' : 'bg-white border-slate-300 text-slate-800'
-                    }`}
-                  >
-                    <option value="normal">Normal (Linear)</option>
-                    <option value="percentage">Percentage</option>
-                    <option value="log">Logarithmic</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Price Line Toggles */}
-              <div className="pt-2 border-t border-white/10 space-y-2">
-                <label className="flex items-center justify-between text-xs cursor-pointer py-1">
-                  <div className="flex items-center gap-2">
-                    <Eye className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Show Last Price Line</span>
+              {bottomTab === 'webterminal' && (
+                <div className="p-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-surface-card rounded-xl border border-border">
+                  <div className="space-y-1 text-xs">
+                    <div className="font-bold text-foreground">External Broker MT5 WebTerminal</div>
+                    <p className="text-muted text-[11px] max-w-xl leading-relaxed">
+                      Third-party broker web terminals cannot be read directly by browser JavaScript due to cross-origin security. Use the built-in MT5 Terminal above for automatic journaling, or launch the standalone MetaQuotes WebTerminal in a new tab.
+                    </p>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={candleStyles.showLastPrice}
-                    onChange={(e) => handleUpdateCandleStyles({ ...candleStyles, showLastPrice: e.target.checked })}
-                    className="rounded border-slate-400 text-blue-600 focus:ring-0"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between text-xs cursor-pointer py-1">
-                  <div className="flex items-center gap-2">
-                    <Sliders className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Show Highest & Lowest Price Marks</span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={candleStyles.showHighLow}
-                    onChange={(e) => handleUpdateCandleStyles({ ...candleStyles, showHighLow: e.target.checked })}
-                    className="rounded border-slate-400 text-blue-600 focus:ring-0"
-                  />
-                </label>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className={`flex items-center justify-between pt-4 mt-5 border-t ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  handleUpdateCandleStyles(DEFAULT_CANDLE_STYLES);
-                }}
-                className={`flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg border transition-all cursor-pointer ${
-                  isDark ? 'border-white/15 hover:bg-white/10 text-white/70' : 'border-slate-300 hover:bg-slate-100 text-slate-600'
-                }`}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset Defaults
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowSettingsModal(false)}
-                className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-500/20 transition-all cursor-pointer"
-              >
-                Apply & Done
-              </button>
+                  <a
+                    href="https://trade.mql5.com/trade"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-primary text-white font-bold text-xs inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <span>Open trade.mql5.com</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
             </div>
           </div>
         </div>
+
+        {/* RIGHT: One-Click Order Execution & FundedFirm Risk Guard */}
+        <div className="w-full lg:w-72 border-t lg:border-t-0 lg:border-l border-border bg-surface p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-black uppercase tracking-wider text-foreground">Order Ticket · {selectedSymbol}</span>
+            <div className="flex rounded-lg bg-surface-card border border-border p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setOrderTab('market')}
+                className={`px-2 py-0.5 rounded cursor-pointer ${orderTab === 'market' ? 'bg-primary text-white' : 'text-muted'}`}
+              >
+                Market
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderTab('pending')}
+                className={`px-2 py-0.5 rounded cursor-pointer ${orderTab === 'pending' ? 'bg-primary text-white' : 'text-muted'}`}
+              >
+                Pending
+              </button>
+            </div>
+          </div>
+
+          {orderTab === 'pending' && (
+            <div className="space-y-2">
+              <select
+                value={pendingType}
+                onChange={e => setPendingType(e.target.value as any)}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-surface-card border border-border text-xs font-semibold text-foreground"
+              >
+                <option value="BUY_LIMIT">Buy Limit</option>
+                <option value="SELL_LIMIT">Sell Limit</option>
+                <option value="BUY_STOP">Buy Stop</option>
+                <option value="SELL_STOP">Sell Stop</option>
+              </select>
+              <div>
+                <label className="text-[10px] font-bold text-muted uppercase">Trigger Price</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={entryPriceInput}
+                  onChange={e => setEntryPriceInput(e.target.value)}
+                  placeholder={activeQuote.bid ? activeQuote.bid.toFixed(activeQuote.digits) : 'Entry Price'}
+                  className="w-full mt-0.5 px-2.5 py-1.5 rounded-lg bg-surface-card border border-border text-xs font-mono text-foreground"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Volume + Quick Risk % Sizing */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[10px] font-bold text-muted uppercase">Volume (Lots)</label>
+              <div className="flex items-center gap-1">
+                {['0.01', '0.10', '0.50', '1.00'].map(v => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setVolume(v)}
+                    className="px-1.5 py-0.5 rounded bg-surface-card border border-border text-[10px] font-mono hover:border-primary/50 cursor-pointer"
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              value={volume}
+              onChange={e => setVolume(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-card border border-border text-sm font-black font-mono text-foreground"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] font-bold text-rose-400 uppercase">Stop Loss</label>
+              <input
+                type="number"
+                step="any"
+                value={slInput}
+                onChange={e => setSlInput(e.target.value)}
+                placeholder="Optional SL"
+                className="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-surface-card border border-border text-xs font-mono text-foreground"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold text-emerald-400 uppercase">Take Profit</label>
+              <input
+                type="number"
+                step="any"
+                value={tpInput}
+                onChange={e => setTpInput(e.target.value)}
+                placeholder="Optional TP"
+                className="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-surface-card border border-border text-xs font-mono text-foreground"
+              />
+            </div>
+          </div>
+
+          {/* FundedFirm Risk % Calculator */}
+          <div className="p-2.5 rounded-xl bg-surface-card border border-border space-y-2">
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase text-muted">
+              <span>Risk Auto-Size</span>
+              {propMetrics?.rule.maxRiskPerTradePercent && (
+                <span className="text-purple-400">Cap: {propMetrics.rule.maxRiskPerTradePercent}%</span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={riskPercentPreset}
+                onChange={e => setRiskPercentPreset(e.target.value)}
+                className="px-2 py-1 rounded-lg bg-surface border border-border text-xs font-mono text-foreground flex-1"
+              >
+                <option value="0.5">0.5% Risk</option>
+                <option value="1.0">1.0% Risk</option>
+                <option value="1.5">1.5% Risk</option>
+                <option value="2.0">2.0% Risk</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleCalculateRiskLots}
+                className="px-2.5 py-1 rounded-lg bg-primary/15 border border-primary/30 text-primary text-[11px] font-bold cursor-pointer hover:bg-primary/25"
+              >
+                Calc Lots
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] font-bold text-muted uppercase">Trade Tag / Comment</label>
+            <input
+              type="text"
+              value={orderComment}
+              onChange={e => setOrderComment(e.target.value)}
+              placeholder="e.g. London Breakout A+"
+              className="w-full mt-0.5 px-2.5 py-1.5 rounded-lg bg-surface-card border border-border text-xs text-foreground"
+            />
+          </div>
+
+          {/* FundedFirm Pre-Trade Warnings */}
+          {(preTradeGuard.blocks.length > 0 || preTradeGuard.warnings.length > 0) && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] space-y-1">
+              {preTradeGuard.blocks.map((b, i) => (
+                <div key={i} className="text-rose-400 font-bold flex items-start gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{b}</span>
+                </div>
+              ))}
+              {preTradeGuard.warnings.map((w, i) => (
+                <div key={i} className="text-amber-400 flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{w}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Execution Buttons */}
+          {orderTab === 'market' ? (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isSubmittingOrder}
+                onClick={() => handleSubmitOrder('SELL')}
+                className="py-2.5 px-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-black text-xs flex flex-col items-center cursor-pointer transition-colors shadow-sm"
+              >
+                <span>SELL</span>
+                <span className="font-mono text-[11px] opacity-90">
+                  {activeQuote.bid ? activeQuote.bid.toFixed(activeQuote.digits) : 'Market'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={isSubmittingOrder}
+                onClick={() => handleSubmitOrder('BUY')}
+                className="py-2.5 px-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs flex flex-col items-center cursor-pointer transition-colors shadow-sm"
+              >
+                <span>BUY</span>
+                <span className="font-mono text-[11px] opacity-90">
+                  {activeQuote.ask ? activeQuote.ask.toFixed(activeQuote.digits) : 'Market'}
+                </span>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={isSubmittingOrder}
+              onClick={() => handleSubmitOrder()}
+              className="w-full py-2.5 rounded-xl bg-primary hover:bg-primary-hover disabled:opacity-50 text-white font-black text-xs cursor-pointer transition-colors"
+            >
+              Place {pendingType.replace('_', ' ')} Order
+            </button>
+          )}
+
+          {propMetrics && (
+            <div className="mt-auto p-2.5 rounded-xl bg-surface-card border border-border text-[11px] space-y-1">
+              <div className="flex items-center justify-between font-bold">
+                <span className="text-purple-400">{propMetrics.firmName} ({propMetrics.program})</span>
+                <span className="text-muted uppercase text-[10px]">{propMetrics.stageKey}</span>
+              </div>
+              <div className="flex justify-between text-muted">
+                <span>Max DD Left:</span>
+                <span className="font-mono text-foreground font-bold">{formatCurrency(propMetrics.maxLossRemaining)}</span>
+              </div>
+              <div className="flex justify-between text-muted">
+                <span>Daily Left:</span>
+                <span className="font-mono text-foreground font-bold">{formatCurrency(propMetrics.dailyLossRemaining)}</span>
+              </div>
+              {propMetrics.rule.consistencyRulePercent && (
+                <div className="flex justify-between text-muted">
+                  <span>Consistency:</span>
+                  <span className={`font-mono font-bold ${propMetrics.isConsistencyCompliant ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {propMetrics.singleTradeConsistencyPercent}% / {propMetrics.rule.consistencyRulePercent}%
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* MT5 Account Login & Transport Setup Modal */}
+      {connectModalOpen && (
+        <Modal isOpen={connectModalOpen} onClose={() => setConnectModalOpen(false)} title="Connect Real MT5 Account" maxWidth="lg">
+          <form onSubmit={handleConnect} className="space-y-4">
+            {/* Transport Mode Toggle */}
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-surface border border-border">
+              <button
+                type="button"
+                onClick={() => setMode('local-bridge')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                  mode === 'local-bridge' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-foreground'
+                }`}
+              >
+                <TerminalIcon className="w-3.5 h-3.5" />
+                <span>Local MT5 Bridge</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('metaapi-cloud')}
+                className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                  mode === 'metaapi-cloud' ? 'bg-primary text-white shadow-sm' : 'text-muted hover:text-foreground'
+                }`}
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>MetaApi Cloud Gateway</span>
+              </button>
+            </div>
+
+            {mode === 'local-bridge' ? (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] space-y-2">
+                <div className="font-bold text-emerald-400">Free Local MT5 Desktop Bridge (Zero Fees, Real Broker Execution)</div>
+                <p className="text-muted leading-relaxed">
+                  Run the included Python bridge alongside your MT5 Desktop terminal so your browser can execute live trades and stream closed deals straight into your journal:
+                </p>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-black/30 font-mono text-[11px] text-foreground">
+                  <span className="truncate">{bridgeCmd}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(bridgeCmd);
+                      setCopiedBridgeCmd(true);
+                      setTimeout(() => setCopiedBridgeCmd(false), 1800);
+                    }}
+                    className="text-emerald-400 hover:text-emerald-300 shrink-0 cursor-pointer flex items-center gap-1"
+                  >
+                    {copiedBridgeCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-muted uppercase mb-1">Bridge URL</label>
+                  <input
+                    type="text"
+                    value={bridgeUrl}
+                    onChange={e => setBridgeUrl(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border text-xs font-mono text-foreground"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-purple-500/10 border border-purple-500/25 text-[11px] space-y-2.5">
+                <div className="font-bold text-purple-400">MetaApi Cloud (For macOS / No Local MT5 Desktop)</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-muted uppercase mb-1">MetaApi Auth Token *</label>
+                    <input
+                      type="password"
+                      value={metaApiToken}
+                      onChange={e => setMetaApiToken(e.target.value)}
+                      placeholder="Paste MetaApi API token"
+                      className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border text-xs font-mono text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-muted uppercase mb-1">Existing Account ID (Optional)</label>
+                    <input
+                      type="text"
+                      value={metaApiAccountId}
+                      onChange={e => setMetaApiAccountId(e.target.value)}
+                      placeholder="Auto-detected from login/server"
+                      className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border text-xs font-mono text-foreground"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-muted uppercase mb-1">CORS Proxy Base URL (Optional)</label>
+                  <input
+                    type="text"
+                    value={proxyUrl}
+                    onChange={e => setProxyUrl(e.target.value)}
+                    placeholder="https://your-worker.workers.dev (if browser blocks MetaApi CORS)"
+                    className="w-full px-3 py-1.5 rounded-lg bg-surface border border-border text-xs font-mono text-foreground"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Broker & MT5 Credentials */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">Broker / Prop Firm Preset</label>
+                <select
+                  value={broker}
+                  onChange={e => {
+                    const b = e.target.value;
+                    setBroker(b);
+                    const preset = MT5_SERVER_PRESETS.find(p => p.broker === b);
+                    if (preset && preset.servers[0]) setServer(preset.servers[0]);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs text-foreground"
+                >
+                  {MT5_SERVER_PRESETS.map(p => (
+                    <option key={p.broker} value={p.broker}>{p.broker}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">MT5 Trade Server *</label>
+                <input
+                  type="text"
+                  required
+                  value={server}
+                  onChange={e => setServer(e.target.value)}
+                  list="mt5-server-suggestions"
+                  placeholder="e.g. FundedFirm-Server"
+                  className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground"
+                />
+                <datalist id="mt5-server-suggestions">
+                  {(MT5_SERVER_PRESETS.find(p => p.broker === broker)?.servers || []).map(s => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">MT5 Login ID *</label>
+                <input
+                  type="text"
+                  required
+                  value={login}
+                  onChange={e => setLogin(e.target.value)}
+                  placeholder="e.g. 50294811"
+                  className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">Master Password *</label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  placeholder="Required for placing trades"
+                  className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">Auto-Journal Into Account</label>
+              <select
+                value={linkedAccountId}
+                onChange={e => setLinkedAccountId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs text-foreground"
+              >
+                {accounts.map(acc => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.name} ({acc.broker}{acc.propFirmData?.program ? ` · ${acc.propFirmData.program}` : ''})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {connectError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300 leading-relaxed">
+                {connectError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button type="button" variant="outline" onClick={() => setConnectModalOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={isConnecting}>
+                {isConnecting ? 'Connecting MT5...' : 'Connect & Sync'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
 
-      {/* TradingView-Style Layout Selection Modal */}
-      {showLayoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div
-            className={`border rounded-2xl p-6 shadow-2xl max-w-md w-full transition-colors ${
-              isDark
-                ? 'bg-[#1c1c20] border-white/10 text-white'
-                : 'bg-white border-slate-200 text-slate-800'
-            }`}
-          >
-            <div className={`flex items-center justify-between pb-4 border-b mb-5 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
-              <div>
-                <h3 className="text-base font-bold flex items-center gap-2">
-                  <LayoutGrid className="w-5 h-5 text-blue-400" />
-                  Select Chart Layout
-                </h3>
-                <p className={`text-xs mt-0.5 ${isDark ? 'text-white/50' : 'text-slate-500'}`}>
-                  Choose a multi-chart view to monitor multiple currency pairs simultaneously.
-                </p>
-              </div>
-              <button
-                onClick={() => setShowLayoutModal(false)}
-                className={`p-1 rounded-lg transition-colors ${
-                  isDark ? 'hover:bg-white/10 text-white/60 hover:text-white' : 'hover:bg-slate-100 text-slate-400 hover:text-slate-700'
-                }`}
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {/* Modify Position SL / TP Modal */}
+      {editingPos && (
+        <Modal isOpen={true} onClose={() => setEditingPos(null)} title={`Modify #${editingPos.ticket} · ${editingPos.symbol}`} maxWidth="sm">
+          <form onSubmit={handleSaveModifyPosition} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">Stop Loss</label>
+              <input
+                type="number"
+                step="any"
+                value={editSl}
+                onChange={e => setEditSl(e.target.value)}
+                placeholder="0 to remove"
+                className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground"
+              />
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              {/* Option 1: Single Chart */}
-              <button
-                onClick={() => handleSelectLayout('1x1')}
-                className={`flex flex-col items-center gap-2.5 p-4 rounded-xl border text-center transition-all cursor-pointer ${
-                  layout === '1x1'
-                    ? 'border-blue-500 bg-blue-500/15 shadow-lg shadow-blue-500/20'
-                    : isDark
-                    ? 'border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06]'
-                    : 'border-slate-200 hover:border-slate-300 bg-slate-50 hover:bg-slate-100'
-                }`}
-              >
-                <div className={`w-20 h-14 rounded-md border flex items-center justify-center ${isDark ? 'border-white/30 bg-white/10' : 'border-slate-300 bg-slate-200'}`}>
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold">Single Chart</span>
-                  {layout === '1x1' && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                </div>
-              </button>
-
-              {/* Option 2: 2 Charts Side-by-Side */}
-              <button
-                onClick={() => handleSelectLayout('1x2')}
-                className={`flex flex-col items-center gap-2.5 p-4 rounded-xl border text-center transition-all cursor-pointer ${
-                  layout === '1x2'
-                    ? 'border-blue-500 bg-blue-500/15 shadow-lg shadow-blue-500/20'
-                    : isDark
-                    ? 'border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06]'
-                    : 'border-slate-200 hover:border-slate-300 bg-slate-50 hover:bg-slate-100'
-                }`}
-              >
-                <div className={`w-20 h-14 rounded-md border grid grid-cols-2 gap-1 p-1 ${isDark ? 'border-white/30 bg-white/10' : 'border-slate-300 bg-slate-200'}`}>
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold">2 Side-by-Side</span>
-                  {layout === '1x2' && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                </div>
-              </button>
-
-              {/* Option 3: 2 Charts Stacked */}
-              <button
-                onClick={() => handleSelectLayout('2x1')}
-                className={`flex flex-col items-center gap-2.5 p-4 rounded-xl border text-center transition-all cursor-pointer ${
-                  layout === '2x1'
-                    ? 'border-blue-500 bg-blue-500/15 shadow-lg shadow-blue-500/20'
-                    : isDark
-                    ? 'border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06]'
-                    : 'border-slate-200 hover:border-slate-300 bg-slate-50 hover:bg-slate-100'
-                }`}
-              >
-                <div className={`w-20 h-14 rounded-md border grid grid-rows-2 gap-1 p-1 ${isDark ? 'border-white/30 bg-white/10' : 'border-slate-300 bg-slate-200'}`}>
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold">2 Stacked</span>
-                  {layout === '2x1' && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                </div>
-              </button>
-
-              {/* Option 4: 3 Charts (1 Left, 2 Right) */}
-              <button
-                onClick={() => handleSelectLayout('1+2')}
-                className={`flex flex-col items-center gap-2.5 p-4 rounded-xl border text-center transition-all cursor-pointer ${
-                  layout === '1+2'
-                    ? 'border-blue-500 bg-blue-500/15 shadow-lg shadow-blue-500/20'
-                    : isDark
-                    ? 'border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06]'
-                    : 'border-slate-200 hover:border-slate-300 bg-slate-50 hover:bg-slate-100'
-                }`}
-              >
-                <div className={`w-20 h-14 rounded-md border grid grid-cols-2 gap-1 p-1 ${isDark ? 'border-white/30 bg-white/10' : 'border-slate-300 bg-slate-200'}`}>
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  <div className="grid grid-rows-2 gap-1">
-                    <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                    <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold">3 Split</span>
-                  {layout === '1+2' && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                </div>
-              </button>
-
-              {/* Option 5: 4 Charts Grid */}
-              <button
-                onClick={() => handleSelectLayout('2x2')}
-                className={`col-span-2 flex flex-col items-center gap-2.5 p-4 rounded-xl border text-center transition-all cursor-pointer ${
-                  layout === '2x2'
-                    ? 'border-blue-500 bg-blue-500/15 shadow-lg shadow-blue-500/20'
-                    : isDark
-                    ? 'border-white/10 hover:border-white/20 bg-white/[0.03] hover:bg-white/[0.06]'
-                    : 'border-slate-200 hover:border-slate-300 bg-slate-50 hover:bg-slate-100'
-                }`}
-              >
-                <div className={`w-24 h-14 rounded-md border grid grid-cols-2 grid-rows-2 gap-1 p-1 ${isDark ? 'border-white/30 bg-white/10' : 'border-slate-300 bg-slate-200'}`}>
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                  <div className="w-full h-full bg-blue-400/30 rounded-sm" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-semibold">4 Charts (2x2 Grid)</span>
-                  {layout === '2x2' && <Check className="w-3.5 h-3.5 text-blue-400" />}
-                </div>
-              </button>
+            <div>
+              <label className="block text-xs font-semibold text-foreground mb-1">Take Profit</label>
+              <input
+                type="number"
+                step="any"
+                value={editTp}
+                onChange={e => setEditTp(e.target.value)}
+                placeholder="0 to remove"
+                className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-xs font-mono text-foreground"
+              />
             </div>
-          </div>
-        </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-border">
+              <Button type="button" variant="outline" onClick={() => setEditingPos(null)}>Cancel</Button>
+              <Button type="submit" variant="primary">Save SL/TP</Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

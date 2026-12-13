@@ -551,11 +551,32 @@ export const TradingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const updatedStages = { ...acc.propFirmData.stages };
 
       if (current === 'stage1') {
+        const isOneStep = acc.propFirmData.firmName === 'Funded Firm' && acc.propFirmData.program === '1-step';
         updatedStages.stage1 = {
           ...updatedStages.stage1,
           status: 'PASSED',
           completedAt: nowStr
         };
+        if (isOneStep) {
+          updatedStages.stage2 = {
+            ...updatedStages.stage2,
+            status: 'PASSED',
+            completedAt: nowStr
+          };
+          updatedStages.funded = {
+            ...updatedStages.funded,
+            status: 'IN_PROGRESS',
+            startedAt: nowStr
+          };
+          return {
+            ...acc,
+            propFirmData: {
+              ...acc.propFirmData,
+              currentStage: 'funded' as const,
+              stages: updatedStages
+            }
+          };
+        }
         updatedStages.stage2 = {
           ...updatedStages.stage2,
           status: 'IN_PROGRESS',

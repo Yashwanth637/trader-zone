@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { TradingAccount, Trade, PropStage } from '../../types/trade';
-import { calculatePropStageMetrics, PropStageMetrics, FUNDED_ROOM_RULES } from '../../lib/propFirmRules';
+import { calculatePropStageMetrics, PropStageMetrics, getActiveStagesForProgram, PROP_FIRM_PROGRAMS } from '../../lib/propFirmRules';
 import { formatCurrency, sortTradesDescending } from '../../lib/calculations';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -42,6 +42,9 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
   onSetActive
 }) => {
   const activeStage: PropStage = account.propFirmData?.currentStage || 'stage1';
+  const firmName = account.propFirmData?.firmName || (account.broker as any) || 'Funded Room';
+  const program = account.propFirmData?.program || '2-step';
+  const visibleStages = useMemo(() => getActiveStagesForProgram(firmName, program), [firmName, program]);
   const [selectedStage, setSelectedStage] = useState<PropStage>(activeStage);
   const [manualCompleteModalOpen, setManualCompleteModalOpen] = useState(false);
 
@@ -58,6 +61,8 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
   const selectedStageMetrics: PropStageMetrics = useMemo(() => {
     return calculatePropStageMetrics(account, trades, selectedStage);
   }, [account, trades, selectedStage]);
+
+  const defaultStageForTrades: PropStage = program === 'instant' || program === 'instant-daily' ? 'funded' : 'stage1';
 
   // Determine locked state for each tab
   const getTabStatus = (stage: PropStage): 'LOCKED' | 'ACTIVE' | 'PASSED' => {
@@ -79,11 +84,11 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
   const stageTrades = useMemo(() => {
     const raw = trades.filter(t => {
       if (t.accountId !== account.id) return false;
-      const tStage = t.propStage || 'stage1';
+      const tStage = t.propStage || defaultStageForTrades;
       return tStage === selectedStage;
     });
     return sortTradesDescending(raw);
-  }, [trades, account.id, selectedStage]);
+  }, [trades, account.id, selectedStage, defaultStageForTrades]);
 
   // SVG Circular Ring Helper (Exact Image 3 style)
   const renderCircleProgress = (
@@ -169,9 +174,13 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
             )}
           </div>
           <div className="text-xs text-muted flex items-center gap-2 flex-wrap">
-            <span className="font-semibold text-foreground">{account.broker}</span>
+            <span className="font-semibold text-foreground">{firmName}</span>
             <span>•</span>
-            <span>2-Step Evaluation Program</span>
+            <span>
+              {firmName === 'Funded Firm'
+                ? (PROP_FIRM_PROGRAMS.find(p => p.id === program)?.label || '2-Step Evaluation Program')
+                : '2-Step Evaluation Program'}
+            </span>
             <span>•</span>
             <span>Base Valuation: <strong className="text-foreground font-mono">{formatCurrency(account.initialBalance)}</strong></span>
             <span>•</span>
@@ -207,9 +216,10 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
         </div>
       </div>
 
-      {/* 3-Stage Tab Navigation Bar (Requirement 4: Phase 1, Phase 2, Funded Stage) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-1.5 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] shadow-sm">
+      {/* Dynamic Stage Tab Navigation Bar */}
+      <div className={`grid grid-cols-1 ${visibleStages.length === 1 ? 'sm:grid-cols-1' : visibleStages.length === 2 ? 'sm:grid-cols-2' : 'sm:grid-cols-3'} gap-3 p-1.5 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] shadow-sm`}>
         {/* Tab 1: Phase 1 */}
+        {visibleStages.includes('stage1') && (
         <button
           type="button"
           onClick={() => setSelectedStage('stage1')}
@@ -238,8 +248,10 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
             <Target className="w-5 h-5 text-purple-400 shrink-0" />
           )}
         </button>
+        )}
 
         {/* Tab 2: Phase 2 */}
+        {visibleStages.includes('stage2') && (
         <button
           type="button"
           onClick={() => setSelectedStage('stage2')}
@@ -275,6 +287,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
             <Lock className="w-4 h-4 text-muted shrink-0" />
           )}
         </button>
+        )}
 
         {/* Tab 3: Funded Stage */}
         <button
@@ -287,7 +300,9 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
           }`}
         >
           <div className="flex items-center gap-2">
-            <span className="text-xs font-black uppercase tracking-wider">Funded Stage</span>
+            <span className="text-xs font-black uppercase tracking-wider">
+              {program === 'instant' || program === 'instant-daily' ? 'Live Funded Account' : 'Funded Stage'}
+            </span>
             {getTabStatus('funded') === 'ACTIVE' && (
               <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                 FUNDED
@@ -541,18 +556,24 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                 </div>
               </div>
 
-              {/* Card 2: Trading Days */}
+              {/* Card 2: Trading / Profitable Days */}
               <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
                 {renderCircleProgress(
-                  (selectedStageMetrics.qualifyingDaysCount / selectedStageMetrics.minTradingDays) * 100,
-                  `${selectedStageMetrics.qualifyingDaysCount}/${selectedStageMetrics.minTradingDays}`,
+                  selectedStageMetrics.minTradingDays > 0
+                    ? (selectedStageMetrics.qualifyingDaysCount / selectedStageMetrics.minTradingDays) * 100
+                    : 100,
+                  selectedStageMetrics.minTradingDays > 0
+                    ? `${selectedStageMetrics.qualifyingDaysCount}/${selectedStageMetrics.minTradingDays}`
+                    : `${selectedStageMetrics.qualifyingDaysCount}`,
                   'days',
                   '#10b981',
                   selectedStageMetrics.isTradingDaysAchieved ? 'text-emerald-400' : 'text-foreground'
                 )}
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-muted">Trading days</span>
+                    <span className="text-xs font-bold text-muted">
+                      {selectedStageMetrics.rule.dayCountMode === 'profitable' ? 'Profitable days' : 'Trading days'}
+                    </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                         selectedStageMetrics.isTradingDaysAchieved
@@ -564,14 +585,18 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                     </span>
                   </div>
                   <div className="text-sm font-black text-foreground truncate font-mono">
-                    {selectedStageMetrics.isTradingDaysAchieved ? (
+                    {selectedStageMetrics.minTradingDays === 0 ? (
+                      <span className="text-emerald-400">No Minimum</span>
+                    ) : selectedStageMetrics.isTradingDaysAchieved ? (
                       <span className="text-emerald-400">Complete</span>
                     ) : (
                       <span>{selectedStageMetrics.minTradingDays - selectedStageMetrics.qualifyingDaysCount} Days Left</span>
                     )}
                   </div>
                   <div className="text-[11px] text-muted truncate">
-                    Minimum {selectedStageMetrics.minTradingDays} trading days
+                    {selectedStageMetrics.minTradingDays > 0
+                      ? `Min ${selectedStageMetrics.minTradingDays}d (${selectedStageMetrics.rule.dayCountMode === 'profitable' ? '≥ +' : '≥ '}${selectedStageMetrics.rule.minDailyPnlPercentForDayCount}%)`
+                      : 'Rapid payout criteria active'}
                   </div>
                 </div>
               </div>
@@ -581,13 +606,15 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                 {renderCircleProgress(
                   selectedStageMetrics.maxLossUsedPercent,
                   `${Math.round(selectedStageMetrics.maxLossUsedPercent)}%`,
-                  'used',
+                  selectedStageMetrics.rule.totalDrawdownMode === 'trailing' ? 'trailing' : 'used',
                   selectedStageMetrics.maxLossUsedPercent > 0 ? '#f43f5e' : '#10b981',
                   selectedStageMetrics.maxLossUsedPercent > 0 ? 'text-rose-400' : 'text-foreground'
                 )}
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-muted">Max loss</span>
+                    <span className="text-xs font-bold text-muted">
+                      Max loss ({selectedStageMetrics.rule.totalDrawdownMode === 'trailing' ? 'Trailing' : 'Fixed'})
+                    </span>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                         selectedStageMetrics.isMaxLossBreached
@@ -608,22 +635,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                     {formatCurrency(selectedStageMetrics.maxLossRemaining)} left
                   </div>
                   <div className="text-[11px] text-muted truncate">
-                    of {formatCurrency(selectedStageMetrics.maxTotalLossAmount)} max
-                    {selectedStageMetrics.totalDrawdown > 0 ? (
-                      <>
-                        {' · '}
-                        <span className="text-rose-400 font-bold font-mono">
-                          -{formatCurrency(selectedStageMetrics.totalDrawdown)} loss
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        {' · '}
-                        <span className="text-emerald-400 font-bold font-mono">
-                          0 loss
-                        </span>
-                      </>
-                    )}
+                    Floor {formatCurrency(selectedStageMetrics.maxLossFloorEquity)} · Max {selectedStageMetrics.rule.maxTotalLossPercent}%
                   </div>
                 </div>
               </div>
@@ -683,38 +695,92 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                 </div>
               </div>
 
-              {/* Card 5: Sub-1-min Trades */}
-              <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
-                {renderCircleProgress(
-                  (selectedStageMetrics.sub1MinTradesPercent / 10) * 100,
-                  `${selectedStageMetrics.sub1MinTradesPercent}%`,
-                  'of 10%',
-                  selectedStageMetrics.isSub1MinCompliant ? '#10b981' : '#f43f5e',
-                  selectedStageMetrics.isSub1MinCompliant ? 'text-emerald-400' : 'text-rose-400'
-                )}
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-muted">Sub-1-min trades</span>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        selectedStageMetrics.isSub1MinCompliant
-                          ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
-                      }`}
-                    >
-                      {selectedStageMetrics.isSub1MinCompliant ? 'Compliant' : 'Over limit'}
-                    </span>
-                  </div>
-                  <div className="text-sm font-black text-foreground truncate font-mono">
-                    {selectedStageMetrics.isSub1MinCompliant ? 'Within cap' : 'Over limit'}
-                  </div>
-                  <div className="text-[11px] text-muted truncate">
-                    {selectedStageMetrics.sub1MinTradesPercent}% of trades · max 10%
+              {/* Card 5: FundedFirm Consistency Cap OR Funded Room Sub-1-min Rule */}
+              {selectedStageMetrics.firmName === 'Funded Firm' ? (
+                <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
+                  {renderCircleProgress(
+                    selectedStageMetrics.consistencyLimitPercent
+                      ? (selectedStageMetrics.singleTradeConsistencyPercent / selectedStageMetrics.consistencyLimitPercent) * 100
+                      : 0,
+                    `${selectedStageMetrics.singleTradeConsistencyPercent}%`,
+                    `cap ${selectedStageMetrics.consistencyLimitPercent ?? 80}%`,
+                    selectedStageMetrics.isConsistencyCompliant ? '#10b981' : '#f43f5e',
+                    selectedStageMetrics.isConsistencyCompliant ? 'text-emerald-400' : 'text-rose-400'
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-muted">Consistency Rule</span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          selectedStageMetrics.isConsistencyCompliant
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                        }`}
+                      >
+                        {selectedStageMetrics.isConsistencyCompliant ? 'Compliant' : 'Over limit'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-black text-foreground truncate font-mono">
+                      Max Trade {formatCurrency(selectedStageMetrics.largestSingleTradeProfit)}
+                    </div>
+                    <div className="text-[11px] text-muted truncate">
+                      {selectedStageMetrics.singleTradeConsistencyPercent}% share · max {selectedStageMetrics.consistencyLimitPercent ?? 80}%
+                    </div>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] hover:border-white/[0.18] transition-all flex items-center gap-3.5 shadow-sm">
+                  {renderCircleProgress(
+                    (selectedStageMetrics.sub1MinTradesPercent / 10) * 100,
+                    `${selectedStageMetrics.sub1MinTradesPercent}%`,
+                    'of 10%',
+                    selectedStageMetrics.isSub1MinCompliant ? '#10b981' : '#f43f5e',
+                    selectedStageMetrics.isSub1MinCompliant ? 'text-emerald-400' : 'text-rose-400'
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-bold text-muted">Sub-1-min trades</span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          selectedStageMetrics.isSub1MinCompliant
+                            ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                        }`}
+                      >
+                        {selectedStageMetrics.isSub1MinCompliant ? 'Compliant' : 'Over limit'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-black text-foreground truncate font-mono">
+                      {selectedStageMetrics.isSub1MinCompliant ? 'Within cap' : 'Over limit'}
+                    </div>
+                    <div className="text-[11px] text-muted truncate">
+                      {selectedStageMetrics.sub1MinTradesPercent}% of trades · max 10%
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Rule Violation / Guard Alerts */}
+          {selectedStageMetrics.violations.length > 0 && (
+            <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-black text-rose-400 uppercase tracking-wider">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Rule Compliance Alerts ({selectedStageMetrics.violations.length})</span>
+              </div>
+              <ul className="space-y-1 text-xs text-rose-200/90">
+                {selectedStageMetrics.violations.slice(0, 6).map((v, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className={`font-bold px-1.5 py-0.5 rounded text-[10px] ${v.severity === 'breach' ? 'bg-rose-500/30 text-rose-200' : 'bg-amber-500/30 text-amber-200'}`}>
+                      {v.rule}
+                    </span>
+                    <span>{v.message}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Rules & Limitations Table (Exact Image 2 & Image 4/5) */}
           <div className="premium-card p-5 space-y-3">
@@ -780,8 +846,14 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                     </td>
                   </tr>
                   <tr>
-                    <td className="py-2.5 font-bold text-foreground">Min Trading Days</td>
-                    <td className="py-2.5 font-mono">{selectedStageMetrics.rule.minTradingDays} Days (balance moves $\ge$ 0.25%)</td>
+                    <td className="py-2.5 font-bold text-foreground">
+                      {selectedStageMetrics.rule.dayCountMode === 'profitable' ? 'Min Profitable Days' : 'Min Trading Days'}
+                    </td>
+                    <td className="py-2.5 font-mono">
+                      {selectedStageMetrics.rule.minTradingDays > 0
+                        ? `${selectedStageMetrics.rule.minTradingDays} Days (${selectedStageMetrics.rule.dayCountMode === 'profitable' ? '≥ +' : '≥ '}${selectedStageMetrics.rule.minDailyPnlPercentForDayCount}% daily)`
+                        : '0 Days (Rapid Payout)'}
+                    </td>
                     <td className="py-2.5 font-mono">{selectedStageMetrics.qualifyingDaysCount} Days completed</td>
                     <td className="py-2.5 text-right font-bold">
                       <span className={selectedStageMetrics.isTradingDaysAchieved ? 'text-emerald-400' : 'text-amber-400'}>
@@ -789,27 +861,51 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                       </span>
                     </td>
                   </tr>
-                  {selectedStage === 'funded' && (
-                    <>
-                      <tr>
-                        <td className="py-2.5 font-bold text-foreground">Consistency Rule</td>
-                        <td className="py-2.5 font-mono">{selectedStageMetrics.rule.consistencyRulePercent}%</td>
-                        <td className="py-2.5 font-mono">Max 15% single-day profit cap</td>
-                        <td className="py-2.5 text-right text-emerald-400 font-bold">Compliant</td>
-                      </tr>
-                      <tr>
-                        <td className="py-2.5 font-bold text-foreground">Max Risk Per Trade</td>
-                        <td className="py-2.5 font-mono">{selectedStageMetrics.rule.maxRiskPerTradePercent}% per trade</td>
-                        <td className="py-2.5 font-mono">Aggregated same-asset per day</td>
-                        <td className="py-2.5 text-right text-emerald-400 font-bold">Compliant</td>
-                      </tr>
-                    </>
+                  {selectedStageMetrics.rule.consistencyRulePercent !== undefined && (
+                    <tr>
+                      <td className="py-2.5 font-bold text-foreground">Consistency Rule</td>
+                      <td className="py-2.5 font-mono">≤ {selectedStageMetrics.rule.consistencyRulePercent}% single-trade share</td>
+                      <td className="py-2.5 font-mono">{selectedStageMetrics.singleTradeConsistencyPercent}% max share</td>
+                      <td className={`py-2.5 text-right font-bold ${selectedStageMetrics.isConsistencyCompliant ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {selectedStageMetrics.isConsistencyCompliant ? 'Compliant' : 'Over Limit'}
+                      </td>
+                    </tr>
+                  )}
+                  {selectedStageMetrics.rule.maxRiskPerTradePercent !== undefined && (
+                    <tr>
+                      <td className="py-2.5 font-bold text-foreground">Max Risk Per Trade</td>
+                      <td className="py-2.5 font-mono">{selectedStageMetrics.rule.maxRiskPerTradePercent}% per trade</td>
+                      <td className="py-2.5 font-mono">{selectedStageMetrics.riskViolationsCount} violation(s)</td>
+                      <td className={`py-2.5 text-right font-bold ${selectedStageMetrics.isRiskCompliant ? 'text-emerald-400' : 'text-amber-400'}`}>
+                        {selectedStageMetrics.isRiskCompliant ? 'Compliant' : 'Warning'}
+                      </td>
+                    </tr>
                   )}
                   <tr>
+                    <td className="py-2.5 font-bold text-foreground">News Trading</td>
+                    <td className="py-2.5 font-mono">
+                      {selectedStageMetrics.rule.newsTradingAllowed ? 'Allowed' : `Restricted (±${selectedStageMetrics.rule.newsWindowMinutes || 3}m window)`}
+                    </td>
+                    <td className="py-2.5 font-mono">{selectedStageMetrics.newsViolationsCount} violation(s)</td>
+                    <td className={`py-2.5 text-right font-bold ${selectedStageMetrics.isNewsCompliant ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {selectedStageMetrics.isNewsCompliant ? (selectedStageMetrics.rule.newsTradingAllowed ? 'Permitted' : 'Compliant') : 'Breached'}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 font-bold text-foreground">Overnight / Weekend Hold</td>
+                    <td className="py-2.5 font-mono">
+                      {selectedStageMetrics.rule.overnightWeekendAllowed ? 'Allowed' : `Prohibited (Close before ${selectedStageMetrics.rule.dailyResetUtcHour || 22}:00 UTC)`}
+                    </td>
+                    <td className="py-2.5 font-mono">{selectedStageMetrics.overnightViolationsCount} violation(s)</td>
+                    <td className={`py-2.5 text-right font-bold ${selectedStageMetrics.isOvernightCompliant ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {selectedStageMetrics.isOvernightCompliant ? (selectedStageMetrics.rule.overnightWeekendAllowed ? 'Permitted' : 'Compliant') : 'Breached'}
+                    </td>
+                  </tr>
+                  <tr>
                     <td className="py-2.5 font-bold text-foreground">Trading Period</td>
-                    <td className="py-2.5 font-mono">Unlimited</td>
-                    <td className="py-2.5 font-mono">No time constraints</td>
-                    <td className="py-2.5 text-right text-emerald-400 font-bold">Unlimited</td>
+                    <td className="py-2.5 font-mono">{selectedStageMetrics.rule.tradingPeriod}</td>
+                    <td className="py-2.5 font-mono">HWM Equity: {formatCurrency(selectedStageMetrics.highWaterMarkEquity)}</td>
+                    <td className="py-2.5 text-right text-emerald-400 font-bold">Active</td>
                   </tr>
                   <tr>
                     <td className="py-2.5 font-bold text-foreground">Max Leverage</td>

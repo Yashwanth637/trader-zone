@@ -78,6 +78,7 @@ export interface Trade {
 }
 
 export type PropFirmName = 'Funded Room' | 'Funded Firm' | 'Funding Pips';
+export type PropAccountProgram = '1-step' | '2-step' | 'instant' | 'instant-daily';
 export type PropStage = 'stage1' | 'stage2' | 'funded';
 
 export interface PropStageState {
@@ -89,6 +90,9 @@ export interface PropStageState {
 
 export interface PropFirmAccountData {
   firmName: PropFirmName;
+  program?: PropAccountProgram;
+  flexRulesEnabled?: boolean;
+  highWaterMarkEquity?: number;
   currentStage: PropStage;
   accountTier: number; // 2500, 5000, 10000, 25000, 50000, 100000
   stages: {

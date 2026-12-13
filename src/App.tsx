@@ -27,6 +27,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { StrategiesPage } from './pages/StrategiesPage';
 import { ReplayPage } from './pages/ReplayPage';
 import { TerminalPage } from './pages/TerminalPage';
+import { TradingChartPage } from './pages/TradingChartPage';
 import { AIPage } from './pages/AIPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { ProgressTrackerPage } from './pages/ProgressTrackerPage';
@@ -55,7 +56,7 @@ const AppLayout: React.FC = () => {
   const location = useLocation();
   const isLanding = location.pathname === '/' || location.pathname === '/landing';
   const isLogin = location.pathname === '/login';
-  const isTerminal = location.pathname === '/terminal';
+  const isTerminal = location.pathname === '/terminal' || location.pathname === '/trading-chart';
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -127,6 +128,7 @@ const AppLayout: React.FC = () => {
             <Route path="/strategies" element={<StrategiesPage />} />
             <Route path="/replay" element={<ReplayPage />} />
             <Route path="/terminal" element={<TerminalPage />} />
+            <Route path="/trading-chart" element={<TradingChartPage />} />
             <Route path="/ai-2" element={<AIPage />} />
             <Route path="/hot-topics" element={<HotTopicsPage />} />
             <Route path="/calendar" element={<EventCalendarPage />} />

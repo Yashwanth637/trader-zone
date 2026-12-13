@@ -12,6 +12,7 @@ import {
   PlayCircle,
   Share2,
   Tv,
+  CandlestickChart,
   Clock,
   Sliders,
   ChevronDown,
@@ -44,6 +45,7 @@ interface SidebarNavItem {
 const MAIN_NAV_ITEMS: SidebarNavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/terminal', label: 'Web Terminal', icon: Tv },
+  { to: '/trading-chart', label: 'Trading Chart', icon: CandlestickChart },
   { to: '/trades', label: 'Trade History', icon: History },
   { to: '/journal', label: 'Journal', icon: Calendar },
   { to: '/ai-2', label: 'Trader Zone AI', icon: Sparkles, badge: 'version' },

@@ -20,8 +20,8 @@ import { DeltaSyncModal } from '../components/broker/DeltaSyncModal';
 import { Mt5ConnectModal } from '../components/broker/Mt5ConnectModal';
 import { PropFirmCsvImportModal } from '../components/trades/PropFirmCsvImportModal';
 import { DeltaStorage } from '../lib/deltaIndiaApi';
-import { TradingAccount } from '../types/trade';
-import { PROP_FIRMS, LIVE_BROKERS, PROP_FIRM_VALUATION_TIERS } from '../lib/propFirmRules';
+import { TradingAccount, PropAccountProgram, PropFirmName } from '../types/trade';
+import { PROP_FIRMS, LIVE_BROKERS, PROP_FIRM_VALUATION_TIERS, PROP_FIRM_PROGRAMS, initializePropFirmData } from '../lib/propFirmRules';
 
 export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpenCsvImport }) => {
   const navigate = useNavigate();
@@ -39,7 +39,9 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
   const [cleanNotification, setCleanNotification] = useState<{ type: 'success' | 'info'; text: string } | null>(null);
 
   const [accName, setAccName] = useState('');
-  const [broker, setBroker] = useState('Funded Room');
+  const [broker, setBroker] = useState('Funded Firm');
+  const [propProgram, setPropProgram] = useState<PropAccountProgram>('2-step');
+  const [flexRulesEnabled, setFlexRulesEnabled] = useState(false);
   const [accType, setAccType] = useState<'Prop Firm' | 'Live' | 'Demo' | 'Challenge'>('Prop Firm');
   const [balance, setBalance] = useState('5000');
   const [currency, setCurrency] = useState('USD');
@@ -47,9 +49,11 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
   const handleTypeChange = (newType: 'Prop Firm' | 'Live' | 'Demo' | 'Challenge') => {
     setAccType(newType);
     if (newType === 'Prop Firm') {
-      setBroker('Funded Room');
+      setBroker('Funded Firm');
+      setPropProgram('2-step');
+      setFlexRulesEnabled(false);
       setBalance('5000');
-      setAccName('Funded Room $5,000');
+      setAccName('Funded Firm 2-Step $5,000');
     } else {
       setBroker('Delta Exchange India');
       setBalance('100000');
@@ -79,6 +83,10 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
     e.preventDefault();
     if (!accName.trim()) return;
     const initialBal = parseFloat(balance) || (accType === 'Prop Firm' ? 5000 : 10000);
+    const propFirmData = accType === 'Prop Firm'
+      ? initializePropFirmData(broker as PropFirmName, initialBal, broker === 'Funded Firm' ? propProgram : '2-step', flexRulesEnabled)
+      : undefined;
+
     const newAcc = addAccount({
       name: accName,
       broker,
@@ -86,10 +94,11 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
       currency,
       initialBalance: initialBal,
       currentBalance: initialBal,
-      isDefault: accounts.length === 0
+      isDefault: accounts.length === 0,
+      propFirmData
     });
     setActiveAccountId(newAcc.id);
-    setAccName(accType === 'Prop Firm' ? 'Funded Room $5,000' : '');
+    setAccName(accType === 'Prop Firm' ? `${broker} ${broker === 'Funded Firm' ? propProgram.toUpperCase() + ' ' : ''}$5,000` : '');
     setBalance(accType === 'Prop Firm' ? '5000' : '100000');
     setModalOpen(false);
   };
@@ -214,13 +223,20 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
                     <span>·</span>
                     <span className="font-semibold text-foreground">{acc.type}</span>
                     {acc.type === 'Prop Firm' && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-purple-500/15 text-purple-400 border border-purple-500/30">
-                        {acc.propFirmData?.currentStage === 'stage2'
-                          ? 'STAGE 2 (PHASE 2)'
-                          : acc.propFirmData?.currentStage === 'funded'
-                          ? 'FUNDED STAGE'
-                          : 'STAGE 1 (PHASE 1)'}
-                      </span>
+                      <>
+                        {acc.propFirmData?.firmName === 'Funded Firm' && acc.propFirmData?.program && (
+                          <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 uppercase">
+                            {acc.propFirmData.program}
+                          </span>
+                        )}
+                        <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-purple-500/15 text-purple-400 border border-purple-500/30">
+                          {acc.propFirmData?.currentStage === 'stage2'
+                            ? 'STAGE 2 (PHASE 2)'
+                            : acc.propFirmData?.currentStage === 'funded'
+                            ? 'FUNDED STAGE'
+                            : 'STAGE 1 (PHASE 1)'}
+                        </span>
+                      </>
                     )}
                   </div>
                 </div>
@@ -340,7 +356,8 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
                     setBroker(newBroker);
                     if (accType === 'Prop Firm') {
                       const tier = PROP_FIRM_VALUATION_TIERS.find(t => t.value.toString() === balance);
-                      setAccName(`${newBroker} ${tier ? tier.label : '$' + balance}`);
+                      const progSuffix = newBroker === 'Funded Firm' ? ` ${PROP_FIRM_PROGRAMS.find(p => p.id === propProgram)?.label.replace(' Challenge', '').replace(' Account', '') || ''}` : '';
+                      setAccName(`${newBroker}${progSuffix} ${tier ? tier.label : '$' + balance}`);
                     }
                   }}
                   className="w-full px-3 py-2 rounded-xl bg-surface border border-border text-foreground text-xs focus:outline-none focus:border-primary"
@@ -358,31 +375,82 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
               </div>
             </div>
 
-            {/* Account Valuation Tiers for Prop Firm */}
+            {/* Account Valuation & Program Model for Prop Firm */}
             {accType === 'Prop Firm' && (
-              <div className="p-3 rounded-xl bg-surface-card border border-border/80 space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-foreground">Select Account Valuation Tier</span>
-                  <span className="text-[10px] text-muted">2-Step Evaluation</span>
-                </div>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
-                  {PROP_FIRM_VALUATION_TIERS.map(tier => (
-                    <button
-                      key={tier.value}
-                      type="button"
-                      onClick={() => {
-                        setBalance(tier.value.toString());
-                        setAccName(`${broker} ${tier.label}`);
-                      }}
-                      className={`py-1.5 px-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${
-                        balance === tier.value.toString()
-                          ? 'bg-primary text-white border-primary shadow-sm shadow-primary/25'
-                          : 'bg-surface border-border text-muted hover:text-foreground hover:border-primary/50'
-                      }`}
-                    >
-                      {tier.label}
-                    </button>
-                  ))}
+              <div className="space-y-3">
+                {broker === 'Funded Firm' && (
+                  <div className="p-3 rounded-xl bg-surface-card border border-border/80 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-foreground">FundedFirm Account Model</span>
+                      <span className="text-[10px] text-emerald-400 font-bold">Official Ruleset</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {PROP_FIRM_PROGRAMS.map(prog => (
+                        <button
+                          key={prog.id}
+                          type="button"
+                          onClick={() => {
+                            setPropProgram(prog.id);
+                            const tier = PROP_FIRM_VALUATION_TIERS.find(t => t.value.toString() === balance);
+                            setAccName(`${broker} ${prog.label.replace(' Challenge', '').replace(' Account', '')} ${tier ? tier.label : '$' + balance}`);
+                          }}
+                          className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                            propProgram === prog.id
+                              ? 'bg-primary/15 border-primary text-foreground shadow-sm'
+                              : 'bg-surface border-border text-muted hover:text-foreground hover:border-primary/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[11px] font-bold">{prog.label}</span>
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/5 font-mono font-semibold">{prog.badge}</span>
+                          </div>
+                          <div className="text-[10px] text-muted mt-0.5 leading-tight">{prog.summary}</div>
+                        </button>
+                      ))}
+                    </div>
+                    {propProgram === 'instant' && (
+                      <label className="flex items-center gap-2 pt-1 text-[11px] text-muted cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={flexRulesEnabled}
+                          onChange={e => setFlexRulesEnabled(e.target.checked)}
+                          className="rounded border-border accent-primary"
+                        />
+                        <span>Enable Flex Rules Add-on (adjusts single-trade consistency cap from 20% to 30%)</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                <div className="p-3 rounded-xl bg-surface-card border border-border/80 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-foreground">Select Account Valuation Tier</span>
+                    <span className="text-[10px] text-muted">
+                      {broker === 'Funded Firm'
+                        ? PROP_FIRM_PROGRAMS.find(p => p.id === propProgram)?.label
+                        : '2-Step Evaluation'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-1">
+                    {PROP_FIRM_VALUATION_TIERS.map(tier => (
+                      <button
+                        key={tier.value}
+                        type="button"
+                        onClick={() => {
+                          setBalance(tier.value.toString());
+                          const progSuffix = broker === 'Funded Firm' ? ` ${PROP_FIRM_PROGRAMS.find(p => p.id === propProgram)?.label.replace(' Challenge', '').replace(' Account', '') || ''}` : '';
+                          setAccName(`${broker}${progSuffix} ${tier.label}`);
+                        }}
+                        className={`py-1.5 px-2 text-xs font-mono font-bold rounded-xl border transition-all cursor-pointer ${
+                          balance === tier.value.toString()
+                            ? 'bg-primary text-white border-primary shadow-sm shadow-primary/25'
+                            : 'bg-surface border-border text-muted hover:text-foreground hover:border-primary/50'
+                        }`}
+                      >
+                        {tier.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
