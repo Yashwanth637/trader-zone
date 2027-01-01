@@ -89,9 +89,9 @@ export const DashboardPage: React.FC<{ onOpenAddTrade: () => void }> = ({ onOpen
         {/* Top Header: Welcome, Period Filter, Quick Actions */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-2.5">
-              <span>Trading Dashboard</span>
-              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/30">
+            <h1 className="text-2xl font-black tracking-tight flex items-center gap-2.5">
+              <span className="ff-heading-gradient">Trading Dashboard</span>
+              <span className="text-xs font-semibold px-2.5 py-0.5 ff-chip-green">
                 {activeAccount ? activeAccount.name : 'All Accounts'}
               </span>
             </h1>

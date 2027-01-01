@@ -47,6 +47,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
   const visibleStages = useMemo(() => getActiveStagesForProgram(firmName, program), [firmName, program]);
   const [selectedStage, setSelectedStage] = useState<PropStage>(activeStage);
   const [manualCompleteModalOpen, setManualCompleteModalOpen] = useState(false);
+  const [minLotWindow, setMinLotWindow] = useState('0.5');
 
   // Synchronize with active stage if changed
   React.useEffect(() => {
@@ -160,7 +161,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
           </button>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-2">
-              <Award className="w-6 h-6 text-purple-400" />
+              <Award className="w-6 h-6 text-primary" />
               <span>{account.name}</span>
             </h1>
             {isActive ? (
@@ -203,7 +204,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
           )}
 
           <div className="p-2.5 sm:p-3 rounded-2xl bg-surface-card border border-border dark:border-white/[0.08] flex items-center gap-3 shadow-sm">
-            <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400">
+            <div className="w-8 h-8 rounded-xl ff-chip-green flex items-center justify-center">
               <Layers className="w-4 h-4" />
             </div>
             <div>
@@ -237,7 +238,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
               </span>
             )}
             {getTabStatus('stage1') === 'ACTIVE' && (
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-400 border border-purple-500/30">
+              <span className="text-[10px] font-bold px-2 py-0.5 ff-chip-green">
                 ACTIVE
               </span>
             )}
@@ -245,7 +246,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
           {getTabStatus('stage1') === 'PASSED' ? (
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           ) : (
-            <Target className="w-5 h-5 text-purple-400 shrink-0" />
+            <Target className="w-5 h-5 text-primary shrink-0" />
           )}
         </button>
         )}
@@ -269,7 +270,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
               </span>
             )}
             {getTabStatus('stage2') === 'ACTIVE' && (
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-400 border border-purple-500/30">
+              <span className="text-[10px] font-bold px-2 py-0.5 ff-chip-green">
                 ACTIVE
               </span>
             )}
@@ -282,7 +283,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
           {getTabStatus('stage2') === 'PASSED' ? (
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           ) : getTabStatus('stage2') === 'ACTIVE' ? (
-            <Target className="w-5 h-5 text-purple-400 shrink-0" />
+            <Target className="w-5 h-5 text-primary shrink-0" />
           ) : (
             <Lock className="w-4 h-4 text-muted shrink-0" />
           )}
@@ -439,7 +440,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
         <div className="space-y-6">
           {/* Advancement Banner: If Current Stage is 100% Passed */}
           {selectedStage === activeStage && selectedStageMetrics.isPassed && (
-            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-600/20 via-purple-600/20 to-primary/20 border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg animate-in fade-in duration-300">
+            <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-primary/15 border border-primary/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg animate-in fade-in duration-300">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
                   <Sparkles className="w-5 h-5" />
@@ -786,7 +787,7 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
           <div className="premium-card p-5 space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-border">
               <h3 className="text-base font-bold text-foreground tracking-tight flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-purple-400" />
+                <ShieldCheck className="w-5 h-5 text-primary" />
                 <span>Trading Objectives & Rule Specifications</span>
               </h3>
               <span className="text-xs font-mono font-bold text-muted">
@@ -915,6 +916,83 @@ export const PropFirmAccountPortal: React.FC<PropFirmAccountPortalProps> = ({
                 </tbody>
               </table>
             </div>
+
+            {selectedStageMetrics.firmName === 'Funded Firm' && (
+              <div className="pt-4 space-y-2.5 border-t border-border">
+                <div className="text-xs font-bold text-foreground tracking-tight">Good to know</div>
+
+                <div className="ff-tile p-3.5 flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">Hedging</div>
+                    <div className="text-[11px] text-muted">Opening opposite positions on the same instrument.</div>
+                  </div>
+                  <span className="ff-chip px-3 py-1 text-[11px] shrink-0">Not allowed</span>
+                </div>
+
+                <div className="ff-tile p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-foreground">Consistent lot sizes</div>
+                      <p className="text-[11px] text-muted leading-relaxed">
+                        Any 3-minute window up to 5x your smallest, per symbol and direction.
+                      </p>
+                    </div>
+                    <span className="ff-chip px-3 py-1 text-[11px] shrink-0">Up to 5x</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted">
+                    <span>Try your own smallest window:</span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0.01"
+                      value={minLotWindow}
+                      onChange={e => setMinLotWindow(e.target.value)}
+                      className="w-20 px-2 py-1 rounded-lg bg-black/5 dark:bg-black/60 border border-border text-foreground font-mono font-semibold focus:outline-none focus:border-primary"
+                    />
+                    <span>
+                      any window can hold up to{' '}
+                      <strong className="text-foreground font-mono">
+                        {(Math.max(0.01, parseFloat(minLotWindow) || 0.01) * 5).toFixed(2)} lots
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ff-tile p-3.5 flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">Inactivity</div>
+                    <div className="text-[11px] text-muted">Close at least 1 trade every 30 days.</div>
+                  </div>
+                  <span className="ff-chip px-3 py-1 text-[11px] shrink-0">30 days</span>
+                </div>
+
+                <div className="ff-tile p-3.5 flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">Consistency rule</div>
+                    <div className="text-[11px] text-muted">
+                      No single trade above {selectedStageMetrics.consistencyLimitPercent ?? 80}% of your profit.
+                    </div>
+                  </div>
+                  <span className="ff-chip px-3 py-1 text-[11px] shrink-0">
+                    Under {selectedStageMetrics.consistencyLimitPercent ?? 80}%
+                  </span>
+                </div>
+
+                <div className="ff-tile p-3.5 flex items-center justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-foreground">Leverage</div>
+                    <div className="text-[11px] text-muted">{selectedStageMetrics.rule.leverage}</div>
+                  </div>
+                  <span className="ff-chip px-3 py-1 text-[11px] shrink-0">
+                    {selectedStageMetrics.program === 'instant-daily'
+                      ? '1:20'
+                      : selectedStageMetrics.program === 'instant'
+                      ? '1:30'
+                      : '1:100'}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Stage Trade Execution History (Requirement 4) */}

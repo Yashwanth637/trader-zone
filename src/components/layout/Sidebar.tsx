@@ -177,7 +177,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Primary Purple CTA Pill (+ Add Trade) */}
+        {/* Signature FundedFirm Double-Shell CTA Pill (+ Add Trade) */}
         {onOpenAddTrade && (
           <div className={`px-3.5 pb-3 shrink-0 ${isCollapsed ? 'flex justify-center' : ''}`}>
             {!isCollapsed ? (
@@ -189,17 +189,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }}
                 className="sidebar-cta-pill"
               >
-                <Plus className="w-4 h-4" strokeWidth={2.3} />
-                <span>Add Trade</span>
+                <span className="sidebar-cta-pill-inner">
+                  <Plus className="w-4 h-4" strokeWidth={2.4} />
+                  <span>Add Trade</span>
+                </span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={onOpenAddTrade}
                 title="Add Trade"
-                className="sidebar-cta-pill !w-10 !h-10 !px-0"
+                className="sidebar-cta-pill !w-10 !h-10"
               >
-                <Plus className="w-4 h-4" strokeWidth={2.3} />
+                <span className="sidebar-cta-pill-inner !px-0">
+                  <Plus className="w-4 h-4" strokeWidth={2.4} />
+                </span>
               </button>
             )}
           </div>
