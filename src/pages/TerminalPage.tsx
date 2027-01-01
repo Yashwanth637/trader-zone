@@ -368,16 +368,14 @@ export const TerminalPage: React.FC = () => {
         horzLines: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.06)' }
       },
       rightPriceScale: {
-        borderColor: isDark ? '#1E2028' : '#E4E7EC',
-        autoScale: true
+        borderColor: isDark ? '#1E2028' : '#E4E7EC'
       },
       timeScale: {
         borderColor: isDark ? '#1E2028' : '#E4E7EC',
-        timeVisible: true,
-        secondsVisible: false
+        timeVisible: true
       },
-      width: Math.max(container.clientWidth, 300),
-      height: Math.max(container.clientHeight, 260)
+      width: container.clientWidth,
+      height: container.clientHeight
     });
 
     const series = chart.addSeries(CandlestickSeries, {
@@ -394,21 +392,12 @@ export const TerminalPage: React.FC = () => {
     const ro = new ResizeObserver(() => {
       if (chartContainerRef.current && chartApiRef.current) {
         chartApiRef.current.applyOptions({
-          width: Math.max(chartContainerRef.current.clientWidth, 240),
-          height: Math.max(chartContainerRef.current.clientHeight, 220)
+          width: chartContainerRef.current.clientWidth,
+          height: chartContainerRef.current.clientHeight
         });
       }
     });
     ro.observe(container);
-
-    requestAnimationFrame(() => {
-      if (chartContainerRef.current && chartApiRef.current) {
-        chartApiRef.current.applyOptions({
-          width: Math.max(chartContainerRef.current.clientWidth, 240),
-          height: Math.max(chartContainerRef.current.clientHeight, 220)
-        });
-      }
-    });
 
     return () => {
       ro.disconnect();
@@ -418,41 +407,22 @@ export const TerminalPage: React.FC = () => {
     };
   }, [theme]);
 
-  const lastFittedKeyRef = useRef<string>('');
-
-  // Push candle updates & open position lines onto chart (including after theme recreate)
+  // Push candle updates & open position lines onto chart
   useEffect(() => {
     const series = candleSeriesRef.current;
-    const chart = chartApiRef.current;
-    if (!series || !chart || chartCandles.length === 0) return;
+    if (!series || chartCandles.length === 0) return;
 
-    const sorted = chartCandles
-      .filter(b => Number.isFinite(b.time) && b.time > 0 && Number.isFinite(b.open) && Number.isFinite(b.high) && Number.isFinite(b.low) && Number.isFinite(b.close))
-      .sort((a, b) => a.time - b.time);
-
-    // Deduplicate identical timestamps so lightweight-charts never throws assertion errors
-    const formatted: { time: UTCTimestamp; open: number; high: number; low: number; close: number }[] = [];
-    for (const b of sorted) {
-      const t = Math.floor(b.time) as UTCTimestamp;
-      if (formatted.length > 0 && t === formatted[formatted.length - 1].time) {
-        formatted[formatted.length - 1] = { time: t, open: b.open, high: b.high, low: b.low, close: b.close };
-      } else {
-        formatted.push({ time: t, open: b.open, high: b.high, low: b.low, close: b.close });
-      }
-    }
-    if (formatted.length === 0) return;
+    const formatted = chartCandles
+      .filter(b => b.time > 0)
+      .sort((a, b) => a.time - b.time)
+      .map(b => ({
+        time: b.time as UTCTimestamp,
+        open: b.open,
+        high: b.high,
+        low: b.low,
+        close: b.close
+      }));
     series.setData(formatted);
-
-    // Auto-fit when symbol, timeframe, or theme changes so candles are always framed on screen
-    const fitKey = `${selectedSymbol}-${timeframe}-${theme}`;
-    if (lastFittedKeyRef.current !== fitKey) {
-      lastFittedKeyRef.current = fitKey;
-      try {
-        chart.timeScale().fitContent();
-      } catch {
-        // Ignore transient scale errors
-      }
-    }
 
     // Clear previous price lines
     for (const pl of priceLinesRef.current) {
@@ -501,7 +471,7 @@ export const TerminalPage: React.FC = () => {
         );
       }
     }
-  }, [chartCandles, positions, selectedSymbol, timeframe, theme]);
+  }, [chartCandles, positions, selectedSymbol]);
 
   const activeQuote = useMemo(() => {
     const q = quotes.find(x => x.symbol === selectedSymbol.toUpperCase());

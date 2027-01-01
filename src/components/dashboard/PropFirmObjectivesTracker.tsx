@@ -84,7 +84,7 @@ export const PropFirmObjectivesTracker: React.FC<PropFirmObjectivesTrackerProps>
       {/* Header bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl ff-chip-green flex items-center justify-center">
+          <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/25 flex items-center justify-center text-purple-400">
             <Award className="w-5 h-5" />
           </div>
           <div>
@@ -92,7 +92,7 @@ export const PropFirmObjectivesTracker: React.FC<PropFirmObjectivesTrackerProps>
               <h2 className="text-base font-black text-foreground tracking-tight">
                 {account.name} · {metrics.rule.name}
               </h2>
-              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 ff-chip-green">
+              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/30">
                 Prop Firm
               </span>
             </div>

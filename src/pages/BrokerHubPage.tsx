@@ -128,7 +128,7 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-black text-foreground tracking-tight flex items-center gap-2.5">
-            <Layers className="w-6 h-6 text-primary" />
+            <Layers className="w-6 h-6 text-purple-400" />
             <span>Broker Hub & Account Connections</span>
           </h1>
           <p className="text-xs text-muted mt-0.5">
@@ -150,7 +150,7 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
             <Button
               size="sm"
               variant="primary"
-              icon={<Upload className="w-4 h-4" />}
+              icon={<Upload className="w-4 h-4 text-purple-300" />}
               onClick={() => setPropFirmModalOpen(true)}
             >
               Import {activeAccount?.propFirmData?.firmName || activeAccount?.broker || 'Prop Firm'} CSV
@@ -229,7 +229,7 @@ export const BrokerHubPage: React.FC<{ onOpenCsvImport: () => void }> = ({ onOpe
                             {acc.propFirmData.program}
                           </span>
                         )}
-                        <span className="text-[10px] px-2 py-0.5 ff-chip-green">
+                        <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-purple-500/15 text-purple-400 border border-purple-500/30">
                           {acc.propFirmData?.currentStage === 'stage2'
                             ? 'STAGE 2 (PHASE 2)'
                             : acc.propFirmData?.currentStage === 'funded'

@@ -19,16 +19,16 @@ export default {
         muted: "var(--text-secondary)",
         "muted-foreground": "var(--text-muted)",
         primary: {
-          DEFAULT: "var(--color-primary)",
-          foreground: "var(--color-primary-fg)",
-          hover: "var(--color-primary-hover)",
-          light: "var(--color-primary-light)",
-          glow: "var(--color-primary-glow)"
+          DEFAULT: "#8b5cf6",
+          foreground: "#ffffff",
+          hover: "#7c3aed",
+          light: "#a78bfa",
+          glow: "rgba(139, 92, 246, 0.25)"
         },
         success: {
-          DEFAULT: "#01ffa6",
+          DEFAULT: "#10b981",
           light: "#34d399",
-          glow: "rgba(1, 255, 166, 0.2)"
+          glow: "rgba(16, 185, 129, 0.2)"
         },
         danger: {
           DEFAULT: "#f43f5e",
@@ -36,9 +36,9 @@ export default {
           glow: "rgba(244, 63, 94, 0.2)"
         },
         warning: {
-          DEFAULT: "#ffc000",
-          light: "#fcd34d",
-          glow: "rgba(255, 192, 0, 0.16)"
+          DEFAULT: "#f59e0b",
+          light: "#fbbf24",
+          glow: "rgba(245, 158, 11, 0.2)"
         }
       },
       fontFamily: {
@@ -46,9 +46,9 @@ export default {
         mono: ['Arial', 'Helvetica', 'sans-serif']
       },
       boxShadow: {
-        'glow-primary': '0 0 28px rgba(1, 255, 166, 0.28)',
-        'glow-success': '0 0 24px rgba(1, 255, 166, 0.22)',
-        'glow-danger': '0 0 24px rgba(244, 63, 94, 0.22)'
+        'glow-primary': '0 0 30px rgba(139, 92, 246, 0.35)',
+        'glow-success': '0 0 25px rgba(16, 185, 129, 0.25)',
+        'glow-danger': '0 0 25px rgba(244, 63, 94, 0.25)'
       }
     },
   },
